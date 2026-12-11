@@ -1,0 +1,83 @@
+
+> boardtrack-psu@1.0.0 test:slop
+> node --test ai-slop/slop-check.mjs
+
+▶ AI Slop rent-slop.js (expected failures vs. engineered rules)
+  ✖ rejects negative baseRent (8.801502ms)
+  ✖ rejects invalid dueDate format (0.718548ms)
+  ✖ marks partial payments as partial (3.648716ms)
+✖ AI Slop rent-slop.js (expected failures vs. engineered rules) (16.441508ms)
+ℹ tests 3
+ℹ suites 1
+ℹ pass 0
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 234.694325
+
+✖ failing tests:
+
+test at ai-slop/slop-check.mjs:7:3
+✖ rejects negative baseRent (8.801502ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (file:///Users/change/.gemini/antigravity/scratch/boardtrack-psu/ai-slop/slop-check.mjs:8:12)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at node:internal/test_runner/test:1514:71
+      at node:internal/per_context/primordials:464:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:433:3)
+      at node:internal/per_context/primordials:464:9
+      at Array.map (<anonymous>) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at ai-slop/slop-check.mjs:13:3
+✖ rejects invalid dueDate format (0.718548ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (file:///Users/change/.gemini/antigravity/scratch/boardtrack-psu/ai-slop/slop-check.mjs:14:12)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1516:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at ai-slop/slop-check.mjs:19:3
+✖ marks partial payments as partial (3.648716ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'unpaid'
+  - 'partial'
+  
+      at TestContext.<anonymous> (file:///Users/change/.gemini/antigravity/scratch/boardtrack-psu/ai-slop/slop-check.mjs:26:12)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'unpaid',
+    expected: 'partial',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,138 @@
+
+> boardtrack-psu@1.0.0 test
+> node --test
+
+TAP version 13
+# Subtest: BoardTrack PSU REST API end-to-end tests
+    # Subtest: seeded counts have 20+ users per role and 20+ records per main table
+    ok 1 - seeded counts have 20+ users per role and 20+ records per main table
+      ---
+      duration_ms: 21.432335
+      type: 'test'
+      ...
+    # Subtest: POST /api/auth/register creates new user (201) and rejects duplicate email (409)
+    ok 2 - POST /api/auth/register creates new user (201) and rejects duplicate email (409)
+      ---
+      duration_ms: 127.775464
+      type: 'test'
+      ...
+    # Subtest: GET /api/houses returns listings and 404 on unknown house ID
+    ok 3 - GET /api/houses returns listings and 404 on unknown house ID
+      ---
+      duration_ms: 45.705829
+      type: 'test'
+      ...
+    # Subtest: Landlord house CRUD, validation (400), and RBAC enforcement (403)
+    ok 4 - Landlord house CRUD, validation (400), and RBAC enforcement (403)
+      ---
+      duration_ms: 101.011254
+      type: 'test'
+      ...
+    # Subtest: Online sandbox checkout + signed webhook verifies signature and marks bill paid
+    ok 5 - Online sandbox checkout + signed webhook verifies signature and marks bill paid
+      ---
+      duration_ms: 45.925096
+      type: 'test'
+      ...
+    1..5
+ok 1 - BoardTrack PSU REST API end-to-end tests
+  ---
+  duration_ms: 1175.52438
+  type: 'suite'
+  ...
+# Subtest: geoService (mocked external Nominatim & OSRM APIs)
+    # Subtest: computeHaversineKm: positive, boundary (same point = 0), and distance check
+    ok 1 - computeHaversineKm: positive, boundary (same point = 0), and distance check
+      ---
+      duration_ms: 78.494677
+      type: 'test'
+      ...
+    # Subtest: geocodeAddress resolves mocked Nominatim results and caches subsequent lookup
+    ok 2 - geocodeAddress resolves mocked Nominatim results and caches subsequent lookup
+      ---
+      duration_ms: 2.91802
+      type: 'test'
+      ...
+    # Subtest: geocodeAddress rejects when external API fails or query is too short
+    ok 3 - geocodeAddress rejects when external API fails or query is too short
+      ---
+      duration_ms: 1054.200349
+      type: 'test'
+      ...
+    # Subtest: getRouteToCampus resolves live OSRM route and falls back gracefully when OSRM rejects
+    ok 4 - getRouteToCampus resolves live OSRM route and falls back gracefully when OSRM rejects
+      ---
+      duration_ms: 4.69523
+      type: 'test'
+      ...
+    1..4
+ok 2 - geoService (mocked external Nominatim & OSRM APIs)
+  ---
+  duration_ms: 1146.699918
+  type: 'suite'
+  ...
+# Subtest: rentCalculator business logic
+    # Subtest: calculateLatePenalty: positive case (15 days overdue = 2% of principal)
+    ok 1 - calculateLatePenalty: positive case (15 days overdue = 2% of principal)
+      ---
+      duration_ms: 8.162129
+      type: 'test'
+      ...
+    # Subtest: calculateLatePenalty: boundary case (paid on due date = 0 penalty)
+    ok 2 - calculateLatePenalty: boundary case (paid on due date = 0 penalty)
+      ---
+      duration_ms: 0.352866
+      type: 'test'
+      ...
+    # Subtest: calculateLatePenalty: negative case (throws on negative rent or bad date)
+    ok 3 - calculateLatePenalty: negative case (throws on negative rent or bad date)
+      ---
+      duration_ms: 2.291324
+      type: 'test'
+      ...
+    # Subtest: calculateRentSummary: positive, boundary (partial), and negative cases
+    ok 4 - calculateRentSummary: positive, boundary (partial), and negative cases
+      ---
+      duration_ms: 1.79375
+      type: 'test'
+      ...
+    # Subtest: summarizeBillsByStatus: aggregates totals and counts; rejects non-array
+    ok 5 - summarizeBillsByStatus: aggregates totals and counts; rejects non-array
+      ---
+      duration_ms: 0.695858
+      type: 'test'
+      ...
+    1..5
+ok 3 - rentCalculator business logic
+  ---
+  duration_ms: 15.877286
+  type: 'suite'
+  ...
+# Subtest: cryptoHelper & exportService
+    # Subtest: hashes and verifies passwords, signs/verifies JWT, and generates OR codes
+    ok 1 - hashes and verifies passwords, signs/verifies JWT, and generates OR codes
+      ---
+      duration_ms: 427.36688
+      type: 'test'
+      ...
+    # Subtest: exportBillsToCsv resolves with RFC-4180 CSV string
+    ok 2 - exportBillsToCsv resolves with RFC-4180 CSV string
+      ---
+      duration_ms: 33.435807
+      type: 'test'
+      ...
+    1..2
+ok 4 - cryptoHelper & exportService
+  ---
+  duration_ms: 462.081649
+  type: 'suite'
+  ...
+1..4
+# tests 16
+# suites 4
+# pass 16
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2268.681344

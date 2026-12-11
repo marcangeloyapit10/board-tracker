@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Slop vs. Engineered Comparison — BoardTrack PSU</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+  <style>
+    .compare-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .preview-frame {
+      width: 100%;
+      height: 360px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #ffffff;
+    }
+    @media (max-width: 820px) {
+      .compare-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand">
+        <span class="brand-mark">BT</span>
+        <span>
+          <span class="brand-title">BoardTrack PSU</span>
+          <span class="brand-sub">AI Slop vs. Properly Engineered Comparison (Section 8)</span>
+        </span>
+      </a>
+      <nav class="nav-links">
+        <a href="/" class="nav-btn">&larr; Back to App</a>
+        <a href="/architecture" class="nav-btn">Architecture</a>
+        <a href="/compare" class="nav-btn active">AI Slop vs. Engineered</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="section-header">
+      <div>
+        <h1>AI Slop vs. Properly Engineered System</h1>
+        <p class="muted" style="margin: 0.25rem 0 0;">
+          Side-by-side comparison between an unreviewed single-prompt AI output (<code>ai-slop/</code>) and our engineered, tested implementation (<code>src/</code> &amp; <code>public/</code>).
+        </p>
+      </div>
+    </div>
+
+    <div class="compare-grid">
+      <section class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.65rem;">
+          <h2 style="margin:0; font-size:1.1rem;">Before: Unreviewed AI Slop</h2>
+          <span class="chip chip-danger">Failed 3/3 business-logic checks</span>
+        </div>
+        <p class="muted" style="font-size:0.86rem;">
+          Generic purple gradient, fake "10,000+ Luxury Dorms", dead <code>alert()</code> buttons, fixed <code>1200px</code> width that breaks phones, poor color contrast, hardcoded fake API key, and no validation.
+        </p>
+        <div style="border-radius:10px; overflow:hidden; border:1px solid #d8b4fe; background:#0f0728; color:#c4b5fd; padding:1rem; min-height:280px;">
+          <div style="background:linear-gradient(135deg,#667eea,#764ba2); padding:1rem; border-radius:8px;">
+            <strong style="font-size:1.1rem; color:#ede9fe;">DreamDorm AI Platform</strong>
+            <div style="font-size:0.8rem; color:#ddd6fe;">99.9% Student Satisfaction · Placeholder Data</div>
+          </div>
+          <div style="display:flex; gap:0.5rem; margin-top:0.75rem; overflow:hidden;">
+            <div style="background:#1e153a; padding:0.75rem; border-radius:8px; min-width:190px;">
+              <strong>Sample Dorm #1</strong>
+              <p style="font-size:0.8rem; color:#5b4d82;">Lorem ipsum · ₱999/mo (low contrast)</p>
+              <button type="button" style="background:#a855f7; color:#d8b4fe; border:none; padding:0.35rem 0.6rem; border-radius:6px;" onclick="alert('Dead button!')">Book Now</button>
+            </div>
+            <div style="background:#1e153a; padding:0.75rem; border-radius:8px; min-width:190px;">
+              <strong>Sample Dorm #2</strong>
+              <p style="font-size:0.8rem; color:#5b4d82;">Overflowing 1200px layout on mobile</p>
+              <button type="button" style="background:#a855f7; color:#d8b4fe; border:none; padding:0.35rem 0.6rem; border-radius:6px;">Pay Rent</button>
+            </div>
+          </div>
+          <pre style="margin:0.75rem 0 0; font-size:0.75rem; background:#090418; color:#fca5a5; padding:0.6rem; border-radius:6px; overflow:auto;">// ai-slop/rent-slop.js
+export const HARDCODED_API_KEY = 'sk_live_fake...';
+// Accepts baseRent: -500 without throwing!</pre>
+        </div>
+      </section>
+
+      <section class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.65rem;">
+          <h2 style="margin:0; font-size:1.1rem;">After: Engineered BoardTrack PSU</h2>
+          <span class="chip chip-primary">All node:test suites passing</span>
+        </div>
+        <p class="muted" style="font-size:0.86rem;">
+          High-contrast PSU forest/amber theme, real SQLite data (22 houses, 44 rooms), live Leaflet + OSRM routes, JWT auth, server-side validation, HMAC-verified webhooks, and responsive mobile layout.
+        </p>
+        <div style="border-radius:10px; overflow:hidden; border:1px solid var(--border); background:var(--bg); padding:1rem; min-height:280px;">
+          <div style="background:#10261b; color:#fff; padding:0.75rem 1rem; border-radius:8px; border-bottom:3px solid #d97706; display:flex; justify-content:space-between; align-items:center;">
+            <strong>BoardTrack PSU</strong>
+            <span class="chip chip-accent">Test Mode · Verified</span>
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:0.6rem; margin-top:0.75rem;">
+            <div style="background:#fff; border:1px solid var(--border); border-radius:8px; padding:0.7rem;">
+              <strong style="font-size:0.9rem;">Casa Lingayen Dorm</strong>
+              <div class="muted" style="font-size:0.78rem;">0.31 km · 4 min walk · ₱2,000/mo</div>
+              <span class="chip chip-primary" style="margin-top:0.35rem;">4 bed(s) left</span>
+            </div>
+            <div style="background:#fff; border:1px solid var(--border); border-radius:8px; padding:0.7rem;">
+              <strong style="font-size:0.9rem;">2026-11 Rent Bill</strong>
+              <div class="muted" style="font-size:0.78rem;">Balance: ₱2,346.00 (incl. 2% penalty)</div>
+              <span class="chip chip-danger" style="margin-top:0.35rem;">overdue</span>
+            </div>
+          </div>
+          <pre style="margin:0.75rem 0 0; font-size:0.75rem; background:#10261b; color:#bbf7d0; padding:0.6rem; border-radius:6px; overflow:auto;">// src/services/rentCalculator.js
+if (baseRent &lt; 0) throw new AppError('Base rent must be non-negative.', 400);
+// Verified by npm test (node --test)</pre>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2 style="margin-top: 0;">10-Point Engineering Comparison Table</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Dimension</th>
+              <th>AI Slop (<code>ai-slop/</code>)</th>
+              <th>Engineered System (<code>src/</code> &amp; <code>public/</code>)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. Code Structure</strong></td>
+              <td>Single HTML file with inline styles + unmodularized helper script.</td>
+              <td>ES Modules separated into <code>routes/</code>, <code>controllers/</code>, <code>services/</code>, <code>middleware/</code>, <code>db/</code>, and <code>utils/</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>2. Readability</strong></td>
+              <td>Magic numbers (<code>0.02</code>), unclear variable names, copy-pasted HTML cards.</td>
+              <td>Named constants (<code>LATE_PENALTY_RATE_PER_30_DAYS</code>), JSDoc comments, dynamic template rendering.</td>
+            </tr>
+            <tr>
+              <td><strong>3. Validation</strong></td>
+              <td>Accepts negative rent, invalid dates (<code>NaN</code>), and empty payloads.</td>
+              <td>Strict validators on every POST/PUT endpoint and business-logic helper returning HTTP <code>400</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>4. Error Handling</strong></td>
+              <td>No try/catch, no timeout, silent wrong outputs, no UI error alerts.</td>
+              <td><code>AppError</code>, <code>asyncHandler</code>, centralized JSON error middleware, and <code>AbortSignal.timeout(5000)</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>5. Security</strong></td>
+              <td>Hardcoded API secret in JS, no password hashing, no RBAC, raw HTML strings.</td>
+              <td><code>.env</code> secrets, <code>scrypt</code> + salt passwords, JWT + <code>requireRole()</code>, <code>helmet</code>, HTML escaping, HMAC webhook check.</td>
+            </tr>
+            <tr>
+              <td><strong>6. Accessibility</strong></td>
+              <td>Low-contrast purple-on-navy text, missing labels and ARIA attributes.</td>
+              <td>WCAG-friendly high contrast, semantic landmarks, <code>aria-live</code> alerts, keyboard focus outlines.</td>
+            </tr>
+            <tr>
+              <td><strong>7. Responsiveness</strong></td>
+              <td>Fixed <code>1200px</code> containers cause horizontal overflow on phones.</td>
+              <td>CSS Grid auto-fit + media queries at 920px and 640px for phone viewports.</td>
+            </tr>
+            <tr>
+              <td><strong>8. Performance</strong></td>
+              <td>Repeated uncached calls and blocking UI alerts.</td>
+              <td>30-min TTL in-memory cache for Nominatim/OSRM, non-blocking async file logging, SQLite transactions.</td>
+            </tr>
+            <tr>
+              <td><strong>9. Tests</strong></td>
+              <td>Zero tests; fails 3/3 checks when run via <code>npm run test:slop</code>.</td>
+              <td>Comprehensive <code>node:test</code> suite covering business logic, Promises, endpoints, and mocked external APIs.</td>
+            </tr>
+            <tr>
+              <td><strong>10. Documentation</strong></td>
+              <td>No README, no endpoint list, no architecture page.</td>
+              <td>Complete 16-section <code>README.md</code>, <code>/architecture</code> page, and <code>.env.example</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

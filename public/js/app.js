@@ -1,0 +1,1129 @@
+const state = {
+  token: localStorage.getItem('bt_token') || '',
+  user: null,
+  houses: [],
+  campuses: {},
+  map: null,
+  markersLayer: null,
+  activeTab: 'finder',
+};
+
+const phpFormatter = new Intl.NumberFormat('en-PH', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+function formatPhp(val) {
+  return `₱${phpFormatter.format(Number(val || 0))}`;
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+async function apiFetch(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (options.body && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (state.token) {
+    headers.Authorization = `Bearer ${state.token}`;
+  }
+
+  const res = await fetch(path, { ...options, headers });
+  if (res.status === 204) return null;
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed with status ${res.status}`);
+  }
+  return data;
+}
+
+function showGlobalAlert(message, type = 'success') {
+  const box = document.getElementById('global-alert');
+  box.textContent = message;
+  box.className = `alert ${type === 'error' ? 'alert-error' : 'alert-success'}`;
+  box.classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function hideGlobalAlert() {
+  document.getElementById('global-alert').classList.add('hidden');
+}
+
+function statusChip(status) {
+  const s = String(status || '').toLowerCase();
+  let cls = 'chip';
+  if (['paid', 'active', 'available', 'approved'].includes(s)) cls += ' chip-primary';
+  else if (['partial', 'pending'].includes(s)) cls += ' chip-accent';
+  else if (['overdue', 'rejected', 'failed', 'occupied'].includes(s)) cls += ' chip-danger';
+  else cls += ' chip-info';
+  return `<span class="${cls}">${escapeHtml(s)}</span>`;
+}
+
+// Modal helpers
+function openModal(id) {
+  document.getElementById(id).classList.add('open');
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('open');
+}
+
+document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+  btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+});
+
+window.openAuthModal = () => {
+  document.getElementById('auth-error').classList.add('hidden');
+  openModal('auth-modal');
+};
+
+// Navigation Tabs
+function switchTab(tabName) {
+  state.activeTab = tabName;
+  document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === tabName);
+  });
+  document.querySelectorAll('.tab-panel').forEach((panel) => {
+    panel.classList.toggle('hidden', panel.id !== `tab-${tabName}`);
+  });
+
+  if (tabName === 'finder' && state.map) {
+    setTimeout(() => state.map.invalidateSize(), 120);
+  }
+  if (tabName === 'rent') loadTenantPortal();
+  if (tabName === 'landlord') loadLandlordPortal();
+}
+
+document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
+
+// Auth UI & Session
+function updateAuthUI() {
+  const pill = document.getElementById('auth-user-pill');
+  const openBtn = document.getElementById('btn-open-auth');
+  const logoutBtn = document.getElementById('btn-logout');
+
+  if (state.user) {
+    pill.textContent = `${state.user.full_name} (${state.user.role})`;
+    pill.classList.remove('hidden');
+    openBtn.classList.add('hidden');
+    logoutBtn.classList.remove('hidden');
+  } else {
+    pill.classList.add('hidden');
+    openBtn.classList.remove('hidden');
+    logoutBtn.classList.add('hidden');
+  }
+}
+
+async function restoreSession() {
+  if (!state.token) {
+    updateAuthUI();
+    return;
+  }
+  try {
+    const data = await apiFetch('/api/auth/me');
+    state.user = data.user;
+  } catch {
+    state.token = '';
+    state.user = null;
+    localStorage.removeItem('bt_token');
+  }
+  updateAuthUI();
+}
+
+document.getElementById('btn-open-auth').addEventListener('click', window.openAuthModal);
+document.getElementById('btn-logout').addEventListener('click', () => {
+  state.token = '';
+  state.user = null;
+  localStorage.removeItem('bt_token');
+  updateAuthUI();
+  showGlobalAlert('Signed out successfully.');
+  if (state.activeTab === 'rent') loadTenantPortal();
+  if (state.activeTab === 'landlord') loadLandlordPortal();
+});
+
+document.getElementById('auth-tab-login').addEventListener('click', () => {
+  document.getElementById('login-form').classList.remove('hidden');
+  document.getElementById('register-form').classList.add('hidden');
+  document.getElementById('auth-tab-login').className = 'btn btn-primary btn-sm';
+  document.getElementById('auth-tab-register').className = 'btn btn-secondary btn-sm';
+});
+
+document.getElementById('auth-tab-register').addEventListener('click', () => {
+  document.getElementById('login-form').classList.add('hidden');
+  document.getElementById('register-form').classList.remove('hidden');
+  document.getElementById('auth-tab-login').className = 'btn btn-secondary btn-sm';
+  document.getElementById('auth-tab-register').className = 'btn btn-primary btn-sm';
+});
+
+document.getElementById('btn-demo-tenant').addEventListener('click', () => {
+  document.getElementById('login-email').value = 'tenant.demo@psu-student.test';
+  document.getElementById('login-password').value = 'StudentPass123!';
+});
+
+document.getElementById('btn-demo-landlord').addEventListener('click', () => {
+  document.getElementById('login-email').value = 'landlord.demo@psu-landlord.test';
+  document.getElementById('login-password').value = 'LandlordPass123!';
+});
+
+document.getElementById('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errBox = document.getElementById('auth-error');
+  errBox.classList.add('hidden');
+  try {
+    const data = await apiFetch('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: document.getElementById('login-email').value,
+        password: document.getElementById('login-password').value,
+      }),
+    });
+    state.token = data.token;
+    state.user = data.user;
+    localStorage.setItem('bt_token', data.token);
+    updateAuthUI();
+    closeModal('auth-modal');
+    showGlobalAlert(`Welcome back, ${data.user.full_name}!`);
+    if (data.user.role === 'landlord') switchTab('landlord');
+    else if (state.activeTab === 'rent') loadTenantPortal();
+  } catch (err) {
+    errBox.textContent = err.message;
+    errBox.classList.remove('hidden');
+  }
+});
+
+document.getElementById('register-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errBox = document.getElementById('auth-error');
+  errBox.classList.add('hidden');
+  try {
+    const data = await apiFetch('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        full_name: document.getElementById('reg-name').value,
+        role: document.getElementById('reg-role').value,
+        email: document.getElementById('reg-email').value,
+        phone: document.getElementById('reg-phone').value,
+        campus: document.getElementById('reg-campus').value,
+        password: document.getElementById('reg-password').value,
+      }),
+    });
+    state.token = data.token;
+    state.user = data.user;
+    localStorage.setItem('bt_token', data.token);
+    updateAuthUI();
+    closeModal('auth-modal');
+    showGlobalAlert(`Account created for ${data.user.full_name} (${data.user.role})!`);
+    if (data.user.role === 'landlord') switchTab('landlord');
+  } catch (err) {
+    errBox.textContent = err.message;
+    errBox.classList.remove('hidden');
+  }
+});
+
+// Leaflet Map Setup
+function initMap() {
+  if (typeof window.L === 'undefined' || state.map) return;
+  state.map = window.L.map('map').setView([16.0265, 120.2286], 12);
+  window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors',
+    maxZoom: 19,
+    referrerPolicy: 'origin', // OSM tile servers require a Referer header
+  }).addTo(state.map);
+  state.markersLayer = window.L.layerGroup().addTo(state.map);
+}
+
+function renderMapMarkers() {
+  if (!state.map || !state.markersLayer) return;
+  state.markersLayer.clearLayers();
+
+  Object.entries(state.campuses).forEach(([name, coord]) => {
+    const marker = window.L.circleMarker([coord.lat, coord.lng], {
+      radius: 9,
+      color: '#92400e',
+      fillColor: '#f59e0b',
+      fillOpacity: 0.95,
+      weight: 2,
+    });
+    marker.bindPopup(`<strong>${escapeHtml(name)}</strong><br/>Campus Hub (${escapeHtml(coord.city)})`);
+    marker.addTo(state.markersLayer);
+  });
+
+  state.houses.forEach((h) => {
+    const marker = window.L.circleMarker([h.lat, h.lng], {
+      radius: 7,
+      color: '#14532d',
+      fillColor: '#22c55e',
+      fillOpacity: 0.9,
+      weight: 2,
+    });
+    marker.bindPopup(
+      `<strong>${escapeHtml(h.name)}</strong><br/>${escapeHtml(h.address)}<br/>` +
+        `Starts at ${h.min_rent ? formatPhp(h.min_rent) : 'N/A'}/mo · ${h.available_beds} bed(s)`
+    );
+    marker.addTo(state.markersLayer);
+  });
+
+  if (state.houses.length > 0) {
+    const first = state.houses[0];
+    state.map.setView([first.lat, first.lng], 14);
+  }
+}
+
+async function checkOsrmRoute(house) {
+  const badge = document.getElementById('route-badge');
+  const info = document.getElementById('route-info');
+  badge.textContent = 'Calculating OSRM route...';
+  if (state.map) state.map.setView([house.lat, house.lng], 15);
+
+  try {
+    const params = new URLSearchParams({
+      lat: house.lat,
+      lng: house.lng,
+      campus: house.nearest_campus,
+    });
+    const data = await apiFetch(`/api/geo/distance?${params}`);
+    const r = data.route;
+    badge.textContent = `${r.distanceKm} km · ${r.walkMinutes} min walk`;
+    info.innerHTML = `<strong>${escapeHtml(house.name)}</strong> → <strong>${escapeHtml(
+      r.campus
+    )}</strong>: ${r.distanceKm} km (~${r.walkMinutes} min walk / ~${r.tricycleMinutes} min tricycle) · <em>${escapeHtml(
+      r.source
+    )}</em>${r.warning ? `<br/><span style="color:#b45309;">${escapeHtml(r.warning)}</span>` : ''}`;
+  } catch (err) {
+    badge.textContent = 'Route error';
+    info.textContent = err.message;
+  }
+}
+
+// Finder Tab
+async function loadHouses() {
+  const loadingEl = document.getElementById('houses-loading');
+  const gridEl = document.getElementById('houses-grid');
+  const countEl = document.getElementById('finder-count');
+
+  const params = new URLSearchParams();
+  const campus = document.getElementById('filter-campus').value;
+  const policy = document.getElementById('filter-policy').value;
+  const roomType = document.getElementById('filter-room-type').value;
+  const maxRent = document.getElementById('filter-max-rent').value;
+  const search = document.getElementById('filter-search').value.trim();
+
+  if (campus !== 'ALL') params.set('campus', campus);
+  if (policy !== 'ALL') params.set('policy', policy);
+  if (roomType !== 'ALL') params.set('roomType', roomType);
+  if (maxRent) params.set('maxRent', maxRent);
+  if (search) params.set('search', search);
+
+  try {
+    const data = await apiFetch(`/api/houses?${params}`);
+    state.houses = data.houses;
+    state.campuses = data.campuses;
+    loadingEl.classList.add('hidden');
+    gridEl.classList.remove('hidden');
+    countEl.textContent = `${data.houses.length} listing(s)`;
+
+    if (data.houses.length === 0) {
+      gridEl.innerHTML =
+        '<div class="empty-state" style="grid-column:1/-1;">No boarding houses match your current filters.</div>';
+    } else {
+      gridEl.innerHTML = data.houses
+        .map(
+          (h) => `
+          <article class="house-card">
+            <div>
+              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem;">
+                <h3 class="house-title">${escapeHtml(h.name)}</h3>
+                <span class="chip chip-primary">${h.min_rent ? `${formatPhp(h.min_rent)}/mo` : 'Call'}</span>
+              </div>
+              <div class="muted" style="font-size:0.84rem;">${escapeHtml(h.address)}, Brgy. ${escapeHtml(
+                h.barangay
+              )}, ${escapeHtml(h.city)}</div>
+              <div class="house-meta">
+                <span class="chip chip-accent">${escapeHtml(h.nearest_campus)}</span>
+                <span class="chip">${h.distance_km} km (${h.walk_minutes}m walk)</span>
+                <span class="chip">${escapeHtml(h.gender_policy)}</span>
+                <span class="chip ${h.available_beds > 0 ? 'chip-primary' : 'chip-danger'}">${
+                  h.available_beds
+                } bed(s) left</span>
+              </div>
+              <div class="house-meta" style="margin-top:0.5rem;">
+                ${(h.amenities || []).slice(0, 4).map((a) => `<span class="chip">${escapeHtml(a)}</span>`).join('')}
+              </div>
+            </div>
+            <div class="row-actions" style="border-top:1px solid var(--border); padding-top:0.65rem;">
+              <button type="button" class="btn btn-primary btn-sm" data-view-house="${h.id}">View Rooms &amp; Book</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-route-house="${h.id}">Check OSRM Route</button>
+            </div>
+          </article>
+        `
+        )
+        .join('');
+
+      gridEl.querySelectorAll('[data-view-house]').forEach((btn) => {
+        btn.addEventListener('click', () => openHouseModal(Number(btn.dataset.viewHouse)));
+      });
+      gridEl.querySelectorAll('[data-route-house]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const house = state.houses.find((x) => x.id === Number(btn.dataset.routeHouse));
+          if (house) checkOsrmRoute(house);
+        });
+      });
+    }
+
+    renderMapMarkers();
+  } catch (err) {
+    loadingEl.textContent = err.message;
+  }
+}
+
+['filter-campus', 'filter-policy', 'filter-room-type', 'filter-max-rent', 'filter-search'].forEach(
+  (id) => {
+    document.getElementById(id).addEventListener('input', loadHouses);
+  }
+);
+
+document.getElementById('btn-geo-search').addEventListener('click', async () => {
+  const q = document.getElementById('geo-query').value.trim();
+  const statusEl = document.getElementById('geo-status');
+  if (q.length < 3) {
+    statusEl.textContent = 'Enter at least 3 characters to geocode.';
+    return;
+  }
+  statusEl.textContent = 'Searching OpenStreetMap Nominatim...';
+  try {
+    const data = await apiFetch(`/api/geo/search?q=${encodeURIComponent(q)}`);
+    if (!data.results || data.results.length === 0) {
+      statusEl.textContent = 'No Pangasinan match found.';
+      return;
+    }
+    const top = data.results[0];
+    statusEl.textContent = `Centered on: ${top.displayName.slice(0, 60)}...`;
+    if (state.map) {
+      state.map.setView([top.lat, top.lng], 15);
+      window.L.popup()
+        .setLatLng([top.lat, top.lng])
+        .setContent(`<strong>Nominatim Match</strong><br/>${escapeHtml(top.displayName)}`)
+        .openOn(state.map);
+    }
+  } catch (err) {
+    statusEl.textContent = err.message;
+  }
+});
+
+// House Details & Booking Modal
+async function openHouseModal(houseId) {
+  const body = document.getElementById('house-modal-body');
+  body.innerHTML = '<div class="muted">Loading rooms...</div>';
+  openModal('house-modal');
+
+  try {
+    const data = await apiFetch(`/api/houses/${houseId}`);
+    const h = data.house;
+    document.getElementById('house-modal-title').textContent = h.name;
+
+    body.innerHTML = `
+      <div>
+        <div><strong>Address:</strong> ${escapeHtml(h.address)}, Brgy. ${escapeHtml(h.barangay)}, ${escapeHtml(h.city)}</div>
+        <div class="muted">Landlord: ${escapeHtml(h.landlord_name)} (${escapeHtml(h.landlord_phone)}) · Curfew: ${escapeHtml(h.curfew)}</div>
+        <div class="muted" style="margin-top:0.25rem;">Rules: ${escapeHtml(h.house_rules || 'Standard dormitory rules apply.')}</div>
+      </div>
+
+      <div id="booking-feedback" class="alert hidden"></div>
+
+      <div class="stack">
+        ${
+          h.rooms.length === 0
+            ? '<div class="empty-state">No rooms listed yet for this boarding house.</div>'
+            : h.rooms
+                .map((r) => {
+                  const freeBeds = Math.max(0, r.capacity - r.occupied_beds);
+                  const canBook = r.status !== 'maintenance' && freeBeds > 0;
+                  return `
+                  <div class="card" style="background:var(--surface-muted);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+                      <strong>Room ${escapeHtml(r.room_number)} · ${escapeHtml(r.room_type)}</strong>
+                      <div>
+                        ${statusChip(r.status)}
+                        <span class="chip chip-primary">${formatPhp(r.monthly_rent)}/mo + ${formatPhp(r.utilities_fee)} utils</span>
+                      </div>
+                    </div>
+                    <div class="muted" style="font-size:0.85rem; margin:0.35rem 0;">
+                      Beds: ${r.occupied_beds}/${r.capacity} occupied (${freeBeds} free) · ${escapeHtml(r.description)}
+                    </div>
+                    ${
+                      canBook
+                        ? `
+                        <form class="book-room-form" data-room-id="${r.id}" style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:flex-end; margin-top:0.5rem;">
+                          <div class="field" style="min-width:150px;">
+                            <label>Move-in Date</label>
+                            <input type="date" name="move_in_date" required value="2026-12-15" />
+                          </div>
+                          <div class="field" style="flex:1; min-width:160px;">
+                            <label>Notes (optional)</label>
+                            <input type="text" name="notes" placeholder="e.g. BSIT IV student" />
+                          </div>
+                          <button type="submit" class="btn btn-primary btn-sm">Request Room Booking</button>
+                        </form>
+                      `
+                        : '<div class="muted" style="font-size:0.82rem;">Currently unavailable for booking.</div>'
+                    }
+                  </div>
+                `;
+                })
+                .join('')
+        }
+      </div>
+    `;
+
+    body.querySelectorAll('.book-room-form').forEach((form) => {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fb = document.getElementById('booking-feedback');
+        fb.classList.add('hidden');
+
+        if (!state.user) {
+          closeModal('house-modal');
+          window.openAuthModal();
+          showGlobalAlert('Please sign in as a Tenant to request a room booking.', 'error');
+          return;
+        }
+        if (state.user.role !== 'tenant') {
+          fb.textContent = 'Only Tenant accounts can submit room booking requests.';
+          fb.className = 'alert alert-error';
+          fb.classList.remove('hidden');
+          return;
+        }
+
+        const roomId = Number(form.dataset.roomId);
+        const moveInDate = form.querySelector('[name="move_in_date"]').value;
+        const notes = form.querySelector('[name="notes"]').value;
+
+        try {
+          await apiFetch('/api/bookings', {
+            method: 'POST',
+            body: JSON.stringify({ room_id: roomId, move_in_date: moveInDate, notes }),
+          });
+          fb.textContent = 'Booking request submitted! Track its approval in "My Rent & Bills".';
+          fb.className = 'alert alert-success';
+          fb.classList.remove('hidden');
+        } catch (err) {
+          fb.textContent = err.message;
+          fb.className = 'alert alert-error';
+          fb.classList.remove('hidden');
+        }
+      });
+    });
+  } catch (err) {
+    body.innerHTML = `<div class="alert alert-error">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+// Tenant Portal
+async function loadTenantPortal() {
+  const guestEl = document.getElementById('rent-guest-prompt');
+  const contentEl = document.getElementById('rent-content');
+  const csvBtn = document.getElementById('btn-export-csv-tenant');
+
+  try {
+    const gw = await apiFetch('/api/payments/online/status');
+    document.getElementById('payment-mode-banner').innerHTML = `<strong>${escapeHtml(
+      gw.provider
+    )}:</strong> ${escapeHtml(gw.message)}`;
+  } catch {
+    // ignore banner error
+  }
+
+  if (!state.user || state.user.role !== 'tenant') {
+    guestEl.classList.remove('hidden');
+    contentEl.classList.add('hidden');
+    csvBtn.classList.add('hidden');
+    return;
+  }
+
+  guestEl.classList.add('hidden');
+  contentEl.classList.remove('hidden');
+  csvBtn.classList.remove('hidden');
+
+  try {
+    const [billsData, bookingsData, paymentsData] = await Promise.all([
+      apiFetch('/api/bills'),
+      apiFetch('/api/bookings'),
+      apiFetch('/api/payments'),
+    ]);
+
+    const s = billsData.summary;
+    document.getElementById('tenant-stats').innerHTML = `
+      <div class="stat-card"><div class="stat-label">Total Billed</div><div class="stat-value">${formatPhp(s.totalBilled)}</div></div>
+      <div class="stat-card"><div class="stat-label">Total Paid</div><div class="stat-value" style="color:var(--primary);">${formatPhp(s.totalCollected)}</div></div>
+      <div class="stat-card"><div class="stat-label">You Owe Now</div><div class="stat-value" style="color:var(--danger);">${formatPhp(s.totalOutstanding)}</div></div>
+      <div class="stat-card"><div class="stat-label">Overdue Bills</div><div class="stat-value">${s.counts.overdue}</div></div>
+    `;
+
+    const billsBody = document.getElementById('tenant-bills-body');
+    billsBody.innerHTML =
+      billsData.bills.length === 0
+        ? '<tr><td colspan="9" class="muted">No monthly rent bills issued yet.</td></tr>'
+        : billsData.bills
+            .map(
+              (b) => `
+          <tr>
+            <td><strong>${escapeHtml(b.billing_month)}</strong></td>
+            <td>${escapeHtml(b.house_name)} (Rm ${escapeHtml(b.room_number)})</td>
+            <td>${escapeHtml(b.due_date)}</td>
+            <td>${formatPhp(Number(b.base_rent) + Number(b.utilities_fee))}</td>
+            <td>${formatPhp(b.penalty)}</td>
+            <td>${formatPhp(b.amount_paid)}</td>
+            <td><strong>${formatPhp(b.balance_due)}</strong></td>
+            <td>${statusChip(b.status)}</td>
+            <td>
+              ${
+                b.balance_due > 0
+                  ? `<button type="button" class="btn btn-primary btn-sm" data-pay-bill="${b.id}">Pay ${formatPhp(
+                      b.balance_due
+                    )} online</button>`
+                  : '<span class="muted">Settled</span>'
+              }
+            </td>
+          </tr>
+        `
+            )
+            .join('');
+
+    billsBody.querySelectorAll('[data-pay-bill]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        btn.textContent = 'Starting checkout...';
+        try {
+          const checkout = await apiFetch('/api/payments/checkout', {
+            method: 'POST',
+            body: JSON.stringify({ bill_id: Number(btn.dataset.payBill) }),
+          });
+          window.location.href = checkout.checkoutUrl;
+        } catch (err) {
+          showGlobalAlert(err.message, 'error');
+          btn.disabled = false;
+          btn.textContent = 'Pay online';
+        }
+      });
+    });
+
+    const bookingsBody = document.getElementById('tenant-bookings-body');
+    bookingsBody.innerHTML =
+      bookingsData.bookings.length === 0
+        ? '<tr><td colspan="4" class="muted">No bookings yet. Browse boarding houses to apply!</td></tr>'
+        : bookingsData.bookings
+            .map(
+              (bk) => `
+          <tr>
+            <td>${escapeHtml(bk.house_name)}</td>
+            <td>Rm ${escapeHtml(bk.room_number)} (${escapeHtml(bk.room_type)})</td>
+            <td>${escapeHtml(bk.move_in_date)}</td>
+            <td>${statusChip(bk.status)}</td>
+          </tr>
+        `
+            )
+            .join('');
+
+    const paymentsBody = document.getElementById('tenant-payments-body');
+    paymentsBody.innerHTML =
+      paymentsData.payments.length === 0
+        ? '<tr><td colspan="5" class="muted">No receipts yet.</td></tr>'
+        : paymentsData.payments
+            .map(
+              (p) => `
+          <tr>
+            <td><strong>${escapeHtml(p.receipt_no || 'Pending')}</strong></td>
+            <td>${escapeHtml(p.billing_month)}</td>
+            <td>${escapeHtml(p.channel || p.method)}</td>
+            <td>${formatPhp(p.amount)}</td>
+            <td>${statusChip(p.status)}</td>
+          </tr>
+        `
+            )
+            .join('');
+  } catch (err) {
+    showGlobalAlert(err.message, 'error');
+  }
+}
+
+document.getElementById('btn-export-csv-tenant').addEventListener('click', () => {
+  if (state.token) {
+    window.location.href = `/api/bills/export/csv?token=${encodeURIComponent(state.token)}`;
+  }
+});
+
+// Landlord Portal
+async function loadLandlordPortal() {
+  const guestEl = document.getElementById('landlord-guest-prompt');
+  const contentEl = document.getElementById('landlord-content');
+  const csvBtn = document.getElementById('btn-export-csv-landlord');
+
+  if (!state.user || state.user.role !== 'landlord') {
+    guestEl.classList.remove('hidden');
+    contentEl.classList.add('hidden');
+    csvBtn.classList.add('hidden');
+    return;
+  }
+
+  guestEl.classList.add('hidden');
+  contentEl.classList.remove('hidden');
+  csvBtn.classList.remove('hidden');
+
+  try {
+    const [housesData, bookingsData, billsData] = await Promise.all([
+      apiFetch('/api/houses/mine'),
+      apiFetch('/api/bookings'),
+      apiFetch('/api/bills'),
+    ]);
+
+    const s = billsData.summary;
+    document.getElementById('landlord-stats').innerHTML = `
+      <div class="stat-card"><div class="stat-label">Listed Houses</div><div class="stat-value">${housesData.houses.length}</div></div>
+      <div class="stat-card"><div class="stat-label">Bookings</div><div class="stat-value">${bookingsData.bookings.length}</div></div>
+      <div class="stat-card"><div class="stat-label">Collected Rent</div><div class="stat-value" style="color:var(--primary);">${formatPhp(s.totalCollected)}</div></div>
+      <div class="stat-card"><div class="stat-label">Outstanding</div><div class="stat-value" style="color:var(--danger);">${formatPhp(s.totalOutstanding)}</div></div>
+    `;
+
+    // Houses & Rooms list
+    const housesList = document.getElementById('landlord-houses-list');
+    housesList.innerHTML =
+      housesData.houses.length === 0
+        ? '<div class="empty-state">No boarding houses listed yet. Add one on the left!</div>'
+        : housesData.houses
+            .map(
+              (h) => `
+          <div class="card" style="background:var(--surface-muted);">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem;">
+              <div>
+                <strong>${escapeHtml(h.name)}</strong>
+                <div class="muted" style="font-size:0.82rem;">${escapeHtml(h.address)} · ${escapeHtml(h.nearest_campus)}</div>
+              </div>
+              <div class="row-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-add-room="${h.id}">+ Room</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-edit-house="${h.id}">Edit</button>
+                <button type="button" class="btn btn-danger btn-sm" data-delete-house="${h.id}">Delete</button>
+              </div>
+            </div>
+            <div style="margin-top:0.5rem; font-size:0.85rem;">
+              ${
+                h.rooms.length === 0
+                  ? '<span class="muted">No rooms yet.</span>'
+                  : h.rooms
+                      .map(
+                        (r) => `
+                    <div style="display:flex; justify-content:space-between; align-items:center; padding:0.3rem 0; border-top:1px solid var(--border);">
+                      <span>Rm ${escapeHtml(r.room_number)} (${escapeHtml(r.room_type)}) · ${formatPhp(r.monthly_rent)}/mo · ${r.occupied_beds}/${r.capacity} beds</span>
+                      <span class="row-actions">
+                        ${statusChip(r.status)}
+                        <button type="button" class="btn btn-secondary btn-sm" data-delete-room="${r.id}">×</button>
+                      </span>
+                    </div>
+                  `
+                      )
+                      .join('')
+              }
+            </div>
+          </div>
+        `
+            )
+            .join('');
+
+    housesList.querySelectorAll('[data-add-room]').forEach((btn) => {
+      btn.addEventListener('click', () => openAddRoomModal(Number(btn.dataset.addRoom)));
+    });
+    housesList.querySelectorAll('[data-edit-house]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const house = housesData.houses.find((x) => x.id === Number(btn.dataset.editHouse));
+        if (house) openEditHouseModal(house);
+      });
+    });
+    housesList.querySelectorAll('[data-delete-house]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Delete this boarding house and its rooms?')) return;
+        try {
+          await apiFetch(`/api/houses/${btn.dataset.deleteHouse}`, { method: 'DELETE' });
+          showGlobalAlert('Boarding house deleted.');
+          loadLandlordPortal();
+          loadHouses();
+        } catch (err) {
+          showGlobalAlert(err.message, 'error');
+        }
+      });
+    });
+    housesList.querySelectorAll('[data-delete-room]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Remove this room?')) return;
+        try {
+          await apiFetch(`/api/rooms/${btn.dataset.deleteRoom}`, { method: 'DELETE' });
+          showGlobalAlert('Room deleted.');
+          loadLandlordPortal();
+          loadHouses();
+        } catch (err) {
+          showGlobalAlert(err.message, 'error');
+        }
+      });
+    });
+
+    // Bookings table
+    const bkBody = document.getElementById('landlord-bookings-body');
+    bkBody.innerHTML =
+      bookingsData.bookings.length === 0
+        ? '<tr><td colspan="5" class="muted">No booking inquiries yet.</td></tr>'
+        : bookingsData.bookings
+            .map(
+              (bk) => `
+          <tr>
+            <td><strong>${escapeHtml(bk.tenant_name)}</strong><br/><span class="muted" style="font-size:0.8rem;">${escapeHtml(bk.tenant_phone)}</span></td>
+            <td>${escapeHtml(bk.house_name)} · Rm ${escapeHtml(bk.room_number)}</td>
+            <td>${escapeHtml(bk.move_in_date)}</td>
+            <td>${statusChip(bk.status)}</td>
+            <td class="row-actions">
+              ${
+                bk.status === 'pending'
+                  ? `<button type="button" class="btn btn-primary btn-sm" data-bk-status="${bk.id}:active">Approve &amp; Activate</button>
+                     <button type="button" class="btn btn-danger btn-sm" data-bk-status="${bk.id}:rejected">Reject</button>`
+                  : bk.status === 'active'
+                  ? `<button type="button" class="btn btn-secondary btn-sm" data-bk-status="${bk.id}:ended">End Tenancy</button>`
+                  : '<span class="muted">—</span>'
+              }
+            </td>
+          </tr>
+        `
+            )
+            .join('');
+
+    bkBody.querySelectorAll('[data-bk-status]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const [id, status] = btn.dataset.bkStatus.split(':');
+        try {
+          await apiFetch(`/api/bookings/${id}/status`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status }),
+          });
+          showGlobalAlert(`Booking #${id} updated to ${status}.`);
+          loadLandlordPortal();
+          loadHouses();
+        } catch (err) {
+          showGlobalAlert(err.message, 'error');
+        }
+      });
+    });
+
+    // Bills table
+    const billsBody = document.getElementById('landlord-bills-body');
+    billsBody.innerHTML =
+      billsData.bills.length === 0
+        ? '<tr><td colspan="8" class="muted">No rent bills issued yet.</td></tr>'
+        : billsData.bills
+            .map(
+              (b) => `
+          <tr>
+            <td>${escapeHtml(b.tenant_name)}</td>
+            <td>${escapeHtml(b.house_name)} Rm ${escapeHtml(b.room_number)}</td>
+            <td>${escapeHtml(b.billing_month)}</td>
+            <td>${escapeHtml(b.due_date)}</td>
+            <td>${formatPhp(b.total_due)}</td>
+            <td>${formatPhp(b.amount_paid)}</td>
+            <td>${statusChip(b.status)}</td>
+            <td class="row-actions">
+              ${
+                b.balance_due > 0
+                  ? `<button type="button" class="btn btn-primary btn-sm" data-cash-bill="${b.id}" data-balance="${b.balance_due}">Record Cash</button>`
+                  : ''
+              }
+              ${
+                Number(b.amount_paid) === 0
+                  ? `<button type="button" class="btn btn-danger btn-sm" data-delete-bill="${b.id}">Delete</button>`
+                  : ''
+              }
+            </td>
+          </tr>
+        `
+            )
+            .join('');
+
+    billsBody.querySelectorAll('[data-cash-bill]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const billId = Number(btn.dataset.cashBill);
+        const amount = Number(btn.dataset.balance);
+        try {
+          const data = await apiFetch('/api/payments/cash', {
+            method: 'POST',
+            body: JSON.stringify({ bill_id: billId, amount, method: 'cash' }),
+          });
+          showGlobalAlert(`Cash payment recorded! Official Receipt: ${data.payment.receipt_no}`);
+          loadLandlordPortal();
+        } catch (err) {
+          showGlobalAlert(err.message, 'error');
+        }
+      });
+    });
+
+    billsBody.querySelectorAll('[data-delete-bill]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Delete this unpaid bill?')) return;
+        try {
+          await apiFetch(`/api/bills/${btn.dataset.deleteBill}`, { method: 'DELETE' });
+          showGlobalAlert('Rent bill deleted.');
+          loadLandlordPortal();
+        } catch (err) {
+          showGlobalAlert(err.message, 'error');
+        }
+      });
+    });
+
+    // Wire Issue Bill button with active bookings
+    document.getElementById('btn-open-issue-bill').onclick = () =>
+      openIssueBillModal(bookingsData.bookings.filter((b) => b.status === 'active'));
+  } catch (err) {
+    showGlobalAlert(err.message, 'error');
+  }
+}
+
+document.getElementById('btn-export-csv-landlord').addEventListener('click', () => {
+  if (state.token) {
+    window.location.href = `/api/bills/export/csv?token=${encodeURIComponent(state.token)}`;
+  }
+});
+
+// Geocode helper in Add House form
+document.getElementById('btn-geocode-house').addEventListener('click', async () => {
+  const q = `${document.getElementById('house-address').value} ${
+    document.getElementById('house-city').value
+  }`.trim();
+  const errBox = document.getElementById('create-house-err');
+  errBox.classList.add('hidden');
+  try {
+    const data = await apiFetch(`/api/geo/search?q=${encodeURIComponent(q)}`);
+    if (!data.results || data.results.length === 0) {
+      throw new Error('Address not found on OpenStreetMap. Enter coordinates manually.');
+    }
+    document.getElementById('house-lat').value = data.results[0].lat.toFixed(5);
+    document.getElementById('house-lng').value = data.results[0].lng.toFixed(5);
+    showGlobalAlert(`Coordinates filled from Nominatim: ${data.results[0].displayName}`);
+  } catch (err) {
+    errBox.textContent = err.message;
+    errBox.classList.remove('hidden');
+  }
+});
+
+document.getElementById('create-house-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errBox = document.getElementById('create-house-err');
+  errBox.classList.add('hidden');
+  try {
+    await apiFetch('/api/houses', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: document.getElementById('house-name').value,
+        nearest_campus: document.getElementById('house-campus').value,
+        address: document.getElementById('house-address').value,
+        barangay: document.getElementById('house-barangay').value,
+        city: document.getElementById('house-city').value,
+        gender_policy: document.getElementById('house-policy').value,
+        lat: Number(document.getElementById('house-lat').value),
+        lng: Number(document.getElementById('house-lng').value),
+        curfew: document.getElementById('house-curfew').value,
+        amenities: document.getElementById('house-amenities').value,
+      }),
+    });
+    e.target.reset();
+    showGlobalAlert('New boarding house listed!');
+    loadLandlordPortal();
+    loadHouses();
+  } catch (err) {
+    errBox.textContent = err.message;
+    errBox.classList.remove('hidden');
+  }
+});
+
+function openAddRoomModal(houseId) {
+  document.getElementById('landlord-modal-title').textContent = 'Add Room to Boarding House';
+  const body = document.getElementById('landlord-modal-body');
+  body.innerHTML = `
+    <form id="add-room-form" class="stack">
+      <div id="modal-err" class="alert alert-error hidden"></div>
+      <div class="grid-2">
+        <div class="field"><label>Room Number</label><input id="rm-num" required placeholder="105" /></div>
+        <div class="field">
+          <label>Room Type</label>
+          <select id="rm-type">
+            <option value="Bedspace">Bedspace</option>
+            <option value="Solo">Solo</option>
+            <option value="Twin">Twin</option>
+            <option value="Quad">Quad</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>Monthly Rent (₱)</label><input id="rm-rent" type="number" min="500" required value="2500" /></div>
+        <div class="field"><label>Utilities Fee (₱)</label><input id="rm-utils" type="number" min="0" required value="350" /></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>Capacity (beds)</label><input id="rm-cap" type="number" min="1" required value="4" /></div>
+        <div class="field"><label>Description</label><input id="rm-desc" value="Study desk, Wi-Fi, electric fan" /></div>
+      </div>
+      <button type="submit" class="btn btn-primary">Save Room</button>
+    </form>
+  `;
+  openModal('landlord-modal');
+
+  document.getElementById('add-room-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch(`/api/houses/${houseId}/rooms`, {
+        method: 'POST',
+        body: JSON.stringify({
+          room_number: document.getElementById('rm-num').value,
+          room_type: document.getElementById('rm-type').value,
+          monthly_rent: Number(document.getElementById('rm-rent').value),
+          utilities_fee: Number(document.getElementById('rm-utils').value),
+          capacity: Number(document.getElementById('rm-cap').value),
+          description: document.getElementById('rm-desc').value,
+        }),
+      });
+      closeModal('landlord-modal');
+      showGlobalAlert('Room added!');
+      loadLandlordPortal();
+      loadHouses();
+    } catch (err) {
+      const box = document.getElementById('modal-err');
+      box.textContent = err.message;
+      box.classList.remove('hidden');
+    }
+  });
+}
+
+function openEditHouseModal(house) {
+  document.getElementById('landlord-modal-title').textContent = `Edit ${house.name}`;
+  const body = document.getElementById('landlord-modal-body');
+  body.innerHTML = `
+    <form id="edit-house-form" class="stack">
+      <div id="modal-err" class="alert alert-error hidden"></div>
+      <div class="field"><label>Boarding House Name</label><input id="eh-name" required value="${escapeHtml(house.name)}" /></div>
+      <div class="grid-2">
+        <div class="field"><label>Street Address</label><input id="eh-addr" required value="${escapeHtml(house.address)}" /></div>
+        <div class="field"><label>Curfew</label><input id="eh-curfew" required value="${escapeHtml(house.curfew)}" /></div>
+      </div>
+      <button type="submit" class="btn btn-primary">Update House</button>
+    </form>
+  `;
+  openModal('landlord-modal');
+
+  document.getElementById('edit-house-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch(`/api/houses/${house.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: document.getElementById('eh-name').value,
+          address: document.getElementById('eh-addr').value,
+          curfew: document.getElementById('eh-curfew').value,
+        }),
+      });
+      closeModal('landlord-modal');
+      showGlobalAlert('Boarding house updated!');
+      loadLandlordPortal();
+      loadHouses();
+    } catch (err) {
+      const box = document.getElementById('modal-err');
+      box.textContent = err.message;
+      box.classList.remove('hidden');
+    }
+  });
+}
+
+function openIssueBillModal(activeBookings) {
+  document.getElementById('landlord-modal-title').textContent = 'Issue Monthly Rent Bill';
+  const body = document.getElementById('landlord-modal-body');
+  if (activeBookings.length === 0) {
+    body.innerHTML = '<div class="empty-state">No active tenant bookings found to bill.</div>';
+    openModal('landlord-modal');
+    return;
+  }
+
+  body.innerHTML = `
+    <form id="issue-bill-form" class="stack">
+      <div id="modal-err" class="alert alert-error hidden"></div>
+      <div class="field">
+        <label>Active Tenant &amp; Room</label>
+        <select id="ib-booking">
+          ${activeBookings
+            .map(
+              (b) =>
+                `<option value="${b.id}">${escapeHtml(b.tenant_name)} — ${escapeHtml(
+                  b.house_name
+                )} Rm ${escapeHtml(b.room_number)}</option>`
+            )
+            .join('')}
+        </select>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>Billing Month (YYYY-MM)</label><input id="ib-month" required value="2027-01" /></div>
+        <div class="field"><label>Due Date (YYYY-MM-DD)</label><input id="ib-due" type="date" required value="2027-01-05" /></div>
+      </div>
+      <button type="submit" class="btn btn-primary">Issue Bill</button>
+    </form>
+  `;
+  openModal('landlord-modal');
+
+  document.getElementById('issue-bill-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/bills', {
+        method: 'POST',
+        body: JSON.stringify({
+          booking_id: Number(document.getElementById('ib-booking').value),
+          billing_month: document.getElementById('ib-month').value,
+          due_date: document.getElementById('ib-due').value,
+        }),
+      });
+      closeModal('landlord-modal');
+      showGlobalAlert('Monthly rent bill issued!');
+      loadLandlordPortal();
+    } catch (err) {
+      const box = document.getElementById('modal-err');
+      box.textContent = err.message;
+      box.classList.remove('hidden');
+    }
+  });
+}
+
+// Check payment redirect status on page load
+function handlePaymentRedirectBanner() {
+  const params = new URLSearchParams(window.location.search);
+  const paymentStatus = params.get('payment');
+  if (!paymentStatus) return;
+
+  const receipt = params.get('receipt');
+  if (paymentStatus === 'success') {
+    showGlobalAlert(
+      `Payment confirmed via verified webhook! Official receipt ${receipt || ''} is listed in your ledger.`
+    );
+    switchTab('rent');
+  } else if (paymentStatus === 'failed' || paymentStatus === 'cancelled') {
+    showGlobalAlert(`Test payment was ${paymentStatus}. Your bill remains unpaid.`, 'error');
+    switchTab('rent');
+  }
+  window.history.replaceState({}, document.title, '/');
+}
+
+// Bootstrap App
+async function boot() {
+  initMap();
+  await restoreSession();
+  await loadHouses();
+  handlePaymentRedirectBanner();
+}
+
+boot();

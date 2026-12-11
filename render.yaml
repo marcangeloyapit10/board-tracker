@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: boardtrack-psu
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PAYMENT_WEBHOOK_SECRET
+        generateValue: true
+      - key: NOMINATIM_USER_AGENT
+        value: BoardTrackPSU/1.0 (elec3-case-study@psu.edu.ph)
+      - key: OSRM_BASE_URL
+        value: https://router.project-osrm.org

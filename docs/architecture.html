@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>System Architecture — BoardTrack PSU</title>
+  <style>
+    :root {
+      --bg: #f6f7f4;
+      --surface: #ffffff;
+      --surface-alt: #eef2ec;
+      --border: #d5ddd2;
+      --text: #14221a;
+      --muted: #506357;
+      --live-bg: #dcfce7;
+      --live-fg: #166534;
+      --inactive-bg: #e2e8f0;
+      --inactive-fg: #334155;
+      --sim-bg: #fef3c7;
+      --sim-fg: #92400e;
+      --planned-bg: #dbeafe;
+      --planned-fg: #1e40af;
+      --accent: #14532d;
+    }
+
+    html[data-theme='dark'] {
+      --bg: #0c1510;
+      --surface: #132119;
+      --surface-alt: #192b21;
+      --border: #284133;
+      --text: #eef4ef;
+      --muted: #9eb3a6;
+      --live-bg: #14532d;
+      --live-fg: #bbf7d0;
+      --inactive-bg: #1e293b;
+      --inactive-fg: #cbd5e1;
+      --sim-bg: #78350f;
+      --sim-fg: #fde68a;
+      --planned-bg: #1e3a8a;
+      --planned-fg: #bfdbfe;
+      --accent: #22c55e;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 1.25rem;
+    }
+    header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.25rem;
+      margin-bottom: 1.25rem;
+    }
+    .top-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    h1 { margin: 0; font-size: 1.55rem; }
+    h2 { margin: 0 0 0.75rem; font-size: 1.15rem; }
+    .muted { color: var(--muted); font-size: 0.92rem; }
+
+    .controls { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .btn {
+      padding: 0.45rem 0.85rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      font-size: 0.88rem;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 0.9rem;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.22rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+    .b-live { background: var(--live-bg); color: var(--live-fg); }
+    .b-inactive { background: var(--inactive-bg); color: var(--inactive-fg); }
+    .b-sim { background: var(--sim-bg); color: var(--sim-fg); }
+    .b-planned { background: var(--planned-bg); color: var(--planned-fg); }
+
+    .layer {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem;
+    }
+    .layer-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.65rem;
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .nodes {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 0.75rem;
+    }
+    .node {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.75rem;
+    }
+    .node strong { display: block; margin-bottom: 0.2rem; }
+    .node small { color: var(--muted); display: block; font-size: 0.82rem; }
+
+    .connector {
+      text-align: center;
+      padding: 0.45rem 0;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 0.75rem;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1rem;
+      margin-top: 1.25rem;
+    }
+
+    ol { padding-left: 1.25rem; margin: 0; }
+    li { margin-bottom: 0.45rem; font-size: 0.92rem; }
+
+    @media (max-width: 720px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="top-row">
+        <div>
+          <h1>BoardTrack PSU — System Architecture</h1>
+          <p class="muted" style="margin: 0.35rem 0 0;">
+            ELEC3 Node.js Case Study (CS-10): Boarding House Finder &amp; Rent Tracker for Pangasinan State University students and landlords.
+            Built with Express ES Modules, SQLite (<code>sql.js</code>), Leaflet + OpenStreetMap, Nominatim, OSRM, and HMAC-verified test rent payments.
+          </p>
+        </div>
+        <div class="controls">
+          <a href="/" class="btn">&larr; Back to App</a>
+          <a href="/compare" class="btn">AI Slop Compare</a>
+          <button type="button" id="theme-toggle" class="btn">Toggle Dark Mode</button>
+        </div>
+      </div>
+
+      <div class="legend">
+        <span class="badge b-live">&#9679; Live (Built &amp; Running)</span>
+        <span class="badge b-sim">&#9679; Simulated (Sandbox Test Mode)</span>
+        <span class="badge b-inactive">&#9679; Inactive (Configured, Needs Key)</span>
+        <span class="badge b-planned">&#9679; Planned (Future Work)</span>
+      </div>
+    </header>
+
+    <!-- LAYERED ARCHITECTURE -->
+    <section aria-label="Layered System Architecture">
+      <div class="layer">
+        <div class="layer-head"><span>Layer 1 · Users</span><span>Browser / Mobile Clients</span></div>
+        <div class="nodes">
+          <div class="node">
+            <strong>Tenant / PSU Student</strong>
+            <small>Searches houses near campus, views OSRM commute distance, requests room bookings, tracks bills, pays online (test mode), exports CSV.</small>
+            <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+          </div>
+          <div class="node">
+            <strong>Landlord / Property Owner</strong>
+            <small>Lists boarding houses &amp; rooms, geocodes via Nominatim, approves bookings, issues monthly bills, records cash/GCash receipts.</small>
+            <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="connector">&#8595; HTTPS · HTML/CSS/JS + JSON REST Requests</div>
+
+      <div class="layer">
+        <div class="layer-head"><span>Layer 2 · Hosting &amp; Delivery</span><span>Edge &amp; Runtime</span></div>
+        <div class="nodes">
+          <div class="node">
+            <strong>Node.js 22+ Web Service</strong>
+            <small>Hosted on Render / Railway / Localhost (<code>npm start</code> via <code>process.env.PORT</code>). Serves API and static assets.</small>
+            <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+          </div>
+          <div class="node">
+            <strong>Leaflet &amp; Font Assets</strong>
+            <small>OpenStreetMap tile layer + Leaflet map library for interactive PSU campus &amp; boarding house pins.</small>
+            <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="connector">&#8595; Static File Serving &amp; Fetch API (Bearer JWT)</div>
+
+      <div class="layer">
+        <div class="layer-head"><span>Layer 3 · Frontend UI</span><span>public/ &amp; docs/</span></div>
+        <div class="nodes">
+          <div class="node">
+            <strong>Finder, Rent Tracker &amp; Landlord SPA</strong>
+            <small><code>public/index.html</code> + <code>public/js/app.js</code> + <code>public/css/styles.css</code>. Responsive desktop &amp; mobile layout.</small>
+            <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+          </div>
+          <div class="node">
+            <strong>Sandbox Checkout Page</strong>
+            <small><code>public/sandbox-checkout.html</code> simulates GCash, Maya, QR Ph, and Test Card checkout with signed callbacks.</small>
+            <span class="badge b-sim" style="margin-top:0.4rem;">Simulated</span>
+          </div>
+          <div class="node">
+            <strong>Architecture &amp; AI Slop Compare</strong>
+            <small><code>/architecture</code> and <code>/compare</code> documenting system design and before/after engineering quality.</small>
+            <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="connector">&#8595; Express Router · JSON · HTTP Status Codes (200–502)</div>
+
+      <div class="layer">
+        <div class="layer-head"><span>Layer 4 · Backend API &amp; Services</span><span>src/ (ES Modules)</span></div>
+        <div class="nodes">
+          <div class="node">
+            <strong>Middleware Pipeline</strong>
+            <small><code>helmet</code>, <code>cors</code>, <code>requestLogger</code>, <code>express.json</code> (with <code>rawBody</code>), <code>authenticate</code>, <code>requireRole</code>, <code>errorHandler</code>.</small>
+            <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+          </div>
+          <div class="node">
+            <strong>Routes &amp; Controllers</strong>
+            <small><code>auth</code>, <code>houses/rooms</code>, <code>bookings</code>, <code>bills</code>, <code>payments</code>, <code>geo</code> under <code>/api/*</code>.</small>
+            <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+          </div>
+          <div class="node">
+            <strong>Business Services &amp; Utils</strong>
+            <small><code>rentCalculator</code> (2%/30d penalty), <code>geoService</code> (cache + timeout), <code>paymentService</code>, <code>exportService</code> (CSV), <code>auditLogger</code> (EventEmitter + callback <code>fs</code>).</small>
+            <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="connector">&#8595; Parameterized SQL Queries &amp; File I/O</div>
+
+      <div class="layer">
+        <div class="layer-head"><span>Layer 5 · Data Persistence</span><span>SQLite &amp; Logs</span></div>
+        <div class="nodes">
+          <div class="node">
+            <strong>SQLite Database (sql.js)</strong>
+            <small>6 tables: <code>users</code>, <code>boarding_houses</code>, <code>rooms</code>, <code>bookings</code>, <code>rent_bills</code>, <code>payments</code>. Auto-seeded with 20+ records per role/table.</small>
+            <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+          </div>
+          <div class="node">
+            <strong>Audit Logs &amp; CSV Snapshots</strong>
+            <small><code>logs/audit.log</code> via Node <code>EventEmitter</code> + callback <code>fs.appendFile</code>; CSV exports via <code>fs/promises</code>.</small>
+            <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="connector">&#8595; Server-Side fetch() (5s Timeout) &amp; Signed Webhooks</div>
+
+      <div class="layer">
+        <div class="layer-head"><span>Layer 6 · External APIs &amp; Payments</span><span>Server-to-Server Only</span></div>
+        <div class="nodes">
+          <div class="node">
+            <strong>Nominatim Geocoding</strong>
+            <small>Keyless OpenStreetMap address lookup with 1 req/s limiter, custom <code>User-Agent</code>, and 30m TTL cache.</small>
+            <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+          </div>
+          <div class="node">
+            <strong>OSRM Routing API</strong>
+            <small>Computes real walking distance &amp; duration to PSU campuses with Haversine fallback when offline.</small>
+            <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+          </div>
+          <div class="node">
+            <strong>Xendit / Stripe Test Mode</strong>
+            <small>Activated automatically when <code>XENDIT_SECRET_KEY</code> or <code>STRIPE_SECRET_KEY</code> is set in <code>.env</code>.</small>
+            <span class="badge b-inactive" style="margin-top:0.4rem;">Inactive (Optional Key)</span>
+          </div>
+          <div class="node">
+            <strong>Email / SMS Due Reminders</strong>
+            <small>Resend/Brevo email notifications 3 days before rent due date.</small>
+            <span class="badge b-planned" style="margin-top:0.4rem;">Planned</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BUILD & DEPLOY PIPELINE -->
+    <section class="layer" style="margin-top: 1.25rem;">
+      <h2>Build &amp; Deployment Pipeline</h2>
+      <div class="pipeline">
+        <div class="node">
+          <strong>1. Local Development</strong>
+          <small><code>npm run dev</code> (Node <code>--watch --env-file=.env</code>) on localhost:3000.</small>
+          <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+        </div>
+        <div class="node">
+          <strong>2. Automated Tests</strong>
+          <small><code>npm test</code> runs <code>node --test</code> with mocked external APIs &amp; in-memory SQLite.</small>
+          <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+        </div>
+        <div class="node">
+          <strong>3. GitHub Repository</strong>
+          <small>Feature branches merged via PRs; <code>.env</code> and <code>node_modules/</code> ignored.</small>
+          <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+        </div>
+        <div class="node">
+          <strong>4. Free-Tier Host</strong>
+          <small>Render/Railway executes <code>npm start</code> (<code>prestart</code> installs deps; auto-seeds empty DB).</small>
+          <span class="badge b-live" style="margin-top:0.4rem;">Live</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- KEY RUNTIME FLOWS -->
+    <div class="grid-2">
+      <section class="layer">
+        <h2>Flow A: Finding a Boarding House &amp; Campus Route</h2>
+        <ol>
+          <li>Student opens <code>/</code> and filters by PSU campus, policy, room type, or max rent; client calls <code>GET /api/houses</code>.</li>
+          <li>Optional street lookup sends <code>GET /api/geo/search?q=...</code> to Express, which checks the 30-min cache before querying Nominatim with a 5-second timeout.</li>
+          <li>Clicking <strong>Check OSRM Route</strong> calls <code>GET /api/geo/distance?lat=...&amp;lng=...&amp;campus=...</code>.</li>
+          <li><code>geoService.getRouteToCampus()</code> queries OSRM using a Promise <code>.then().catch().finally()</code> chain and falls back to Haversine if OSRM is unreachable.</li>
+          <li>Student opens room modal and submits <code>POST /api/bookings</code> with JWT auth; booking is saved as <code>pending</code>.</li>
+        </ol>
+      </section>
+
+      <section class="layer">
+        <h2>Flow B: Online Rent Payment &amp; Webhook Verification</h2>
+        <ol>
+          <li>Tenant clicks <strong>Pay online</strong> on an unpaid/overdue bill; browser posts <code>{ bill_id }</code> to <code>POST /api/payments/checkout</code>.</li>
+          <li><code>paymentService.createOnlineCheckout()</code> computes exact <code>balanceDue</code> from SQLite (never trusting client amounts) and inserts a <code>pending</code> payment row.</li>
+          <li>Tenant completes checkout on Xendit/Stripe Test Mode or <code>/sandbox-checkout.html</code>.</li>
+          <li>Gateway sends <code>POST /api/payments/webhook</code>; server verifies HMAC signature (<code>x-boardtrack-signature</code> or <code>x-callback-token</code>).</li>
+          <li>Inside <code>runInTransaction()</code>, payment is marked <code>paid</code>, Official Receipt <code>OR-YYYYMMDD-XXXXXX</code> is generated via <code>crypto</code>, and <code>rent_bills</code> updates to <code>paid</code>.</li>
+        </ol>
+      </section>
+    </div>
+
+    <footer class="layer" style="margin-top: 1.25rem;">
+      <h2>What Is Not Built Yet &amp; Notes</h2>
+      <p class="muted" style="margin: 0;">
+        Automated monthly cron billing (currently triggered on booking activation or manually by landlords via <code>POST /api/bills</code>),
+        email/SMS due reminders via Resend/Brevo, and photo uploads via Cloudinary are marked <strong>Planned</strong>.
+        Online payments stay strictly in <strong>Test / Sandbox Mode</strong>; no real money moves.
+      </p>
+    </footer>
+  </div>
+
+  <script>
+    const btn = document.getElementById('theme-toggle');
+    btn.addEventListener('click', () => {
+      const root = document.documentElement;
+      const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      btn.textContent = next === 'dark' ? 'Toggle Light Mode' : 'Toggle Dark Mode';
+    });
+  </script>
+</body>
+</html>

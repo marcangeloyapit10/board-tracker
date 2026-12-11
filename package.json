@@ -1,0 +1,33 @@
+{
+  "name": "boardtrack-psu",
+  "version": "1.0.0",
+  "description": "Boarding House Finder and Rent Tracker for Pangasinan State University (ELEC3 CS-10)",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "prestart": "npm install",
+    "start": "node src/server.js",
+    "dev": "node --watch --env-file=.env src/server.js",
+    "test": "node --test",
+    "test:slop": "node --test ai-slop/slop-check.mjs",
+    "seed": "node src/db/seed.js"
+  },
+  "keywords": [
+    "nodejs",
+    "express",
+    "boarding-house",
+    "rent-tracker",
+    "elec3",
+    "psu"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "helmet": "^8.0.0",
+    "sql.js": "^1.12.0"
+  }
+}

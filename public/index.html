@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BoardTrack PSU — Boarding House Finder &amp; Rent Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link
+  rel="stylesheet"
+  href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+/>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand">
+        <span class="brand-mark">BT</span>
+        <span>
+          <span class="brand-title">BoardTrack PSU</span>
+          <span class="brand-sub">Pangasinan State University · Boarding Finder &amp; Rent Tracker</span>
+        </span>
+      </a>
+
+      <nav class="nav-links" aria-label="Main navigation">
+        <button type="button" class="nav-btn active" data-tab="finder">Find Boarding</button>
+        <button type="button" class="nav-btn" data-tab="rent">My Rent &amp; Bills</button>
+        <button type="button" class="nav-btn" data-tab="landlord">Landlord Portal</button>
+        <a href="/architecture" class="nav-btn">Architecture</a>
+        <a href="/compare" class="nav-btn">AI Slop vs. Engineered</a>
+      </nav>
+
+      <div class="auth-controls">
+        <span id="auth-user-pill" class="user-pill hidden"></span>
+        <button type="button" id="btn-open-auth" class="btn btn-accent btn-sm">Sign In / Register</button>
+        <button type="button" id="btn-logout" class="btn btn-secondary btn-sm hidden">Sign Out</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="global-alert" class="alert hidden" role="status" aria-live="polite"></div>
+
+    <!-- TAB 1: FIND BOARDING HOUSE -->
+    <section id="tab-finder" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h1>Find Verified Boarding Houses Near PSU</h1>
+          <p class="muted" style="margin: 0.25rem 0 0;">
+            Filter by campus, monthly rent, and gender policy. Live walking &amp; tricycle routes powered by OpenStreetMap &amp; OSRM.
+          </p>
+        </div>
+        <div class="row-actions">
+          <span class="chip chip-primary" id="finder-count">Loading listings...</span>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom: 1rem;">
+        <form id="filter-form" class="filter-bar" style="margin-bottom: 0.75rem;">
+          <div class="field">
+            <label for="filter-campus">PSU Campus</label>
+            <select id="filter-campus">
+              <option value="ALL">All PSU Campuses</option>
+              <option value="PSU Lingayen">PSU Lingayen (Main)</option>
+              <option value="PSU Urdaneta">PSU Urdaneta</option>
+              <option value="PSU Bayambang">PSU Bayambang</option>
+              <option value="PSU San Carlos">PSU San Carlos</option>
+              <option value="PSU Alaminos">PSU Alaminos</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filter-policy">Gender Policy</label>
+            <select id="filter-policy">
+              <option value="ALL">Any Policy</option>
+              <option value="Co-ed">Co-ed</option>
+              <option value="Ladies Only">Ladies Only</option>
+              <option value="Gentlemen Only">Gentlemen Only</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filter-room-type">Room Type</label>
+            <select id="filter-room-type">
+              <option value="ALL">All Types</option>
+              <option value="Bedspace">Bedspace</option>
+              <option value="Solo">Solo</option>
+              <option value="Twin">Twin</option>
+              <option value="Quad">Quad</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filter-max-rent">Max Monthly Rent (₱)</label>
+            <input id="filter-max-rent" type="number" min="500" step="250" placeholder="e.g. 3500" />
+          </div>
+          <div class="field">
+            <label for="filter-search">Keyword / Barangay</label>
+            <input id="filter-search" type="text" placeholder="e.g. Poblacion, Alvear..." />
+          </div>
+        </form>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: flex-end; border-top: 1px solid var(--border); padding-top: 0.75rem;">
+          <div class="field" style="flex: 1; min-width: 220px;">
+            <label for="geo-query">Nominatim Address Lookup (OpenStreetMap API)</label>
+            <input id="geo-query" type="text" placeholder="Search Pangasinan street or landmark (e.g. Alvear St Lingayen)" />
+          </div>
+          <button type="button" id="btn-geo-search" class="btn btn-secondary">Search Map</button>
+          <span id="geo-status" class="muted" style="font-size: 0.82rem;"></span>
+        </div>
+      </div>
+
+      <div class="finder-layout">
+        <div>
+          <div id="houses-loading" class="empty-state">Loading boarding houses...</div>
+          <div id="houses-grid" class="houses-grid hidden"></div>
+        </div>
+
+        <aside class="card map-panel">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem;">
+            <strong>PSU Campus &amp; Dorm Map</strong>
+            <span class="chip chip-info" id="route-badge">Click a house for OSRM route</span>
+          </div>
+          <div id="map" aria-label="Interactive Pangasinan Boarding House Map"></div>
+          <div id="route-info" class="muted" style="margin-top: 0.65rem; font-size: 0.85rem;">
+            Gold pins show PSU campuses. Green pins show available boarding houses.
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- TAB 2: TENANT RENT & BILLS -->
+    <section id="tab-rent" class="tab-panel hidden">
+      <div class="section-header">
+        <div>
+          <h1>My Room &amp; Rent Tracker</h1>
+          <p class="muted" style="margin: 0.25rem 0 0;">
+            Track monthly rent bills, overdue penalties (2% per 30 days late), online test payments, and official receipts.
+          </p>
+        </div>
+        <div class="row-actions">
+          <button type="button" id="btn-export-csv-tenant" class="btn btn-secondary hidden">Export Ledger (CSV)</button>
+        </div>
+      </div>
+
+      <div class="notice-banner" id="payment-mode-banner">
+        <strong>Test mode:</strong> Online rent payment uses test/sandbox checkout. No real money moves. Never enter a real card number.
+      </div>
+
+      <div id="rent-guest-prompt" class="empty-state">
+        <p style="margin-top: 0;">Sign in as a <strong>Tenant / Student</strong> to view your bookings, monthly rent bills, and receipts.</p>
+        <button type="button" class="btn btn-primary" onclick="window.openAuthModal()">Sign In with Demo Tenant Account</button>
+      </div>
+
+      <div id="rent-content" class="hidden stack">
+        <div class="stats-grid" id="tenant-stats"></div>
+
+        <div class="card">
+          <h2 style="margin-top: 0; font-size: 1.15rem;">Monthly Rent Bills</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th>Boarding House &amp; Room</th>
+                  <th>Due Date</th>
+                  <th>Rent + Utils</th>
+                  <th>Penalty</th>
+                  <th>Paid</th>
+                  <th>Balance Due</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="tenant-bills-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h2 style="margin-top: 0; font-size: 1.15rem;">My Room Bookings</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Property</th>
+                    <th>Room</th>
+                    <th>Move-in</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="tenant-bookings-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 style="margin-top: 0; font-size: 1.15rem;">Official Receipts &amp; Payments</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>OR Number</th>
+                    <th>Month</th>
+                    <th>Channel</th>
+                    <th>Amount</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="tenant-payments-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: LANDLORD PORTAL -->
+    <section id="tab-landlord" class="tab-panel hidden">
+      <div class="section-header">
+        <div>
+          <h1>Landlord Property &amp; Rent Collection Portal</h1>
+          <p class="muted" style="margin: 0.25rem 0 0;">
+            Manage boarding houses, rooms, tenant bookings, monthly rent bills, and cash/GCash receipts.
+          </p>
+        </div>
+        <div class="row-actions">
+          <button type="button" id="btn-export-csv-landlord" class="btn btn-secondary hidden">Export Collections (CSV)</button>
+        </div>
+      </div>
+
+      <div id="landlord-guest-prompt" class="empty-state">
+        <p style="margin-top: 0;">Sign in as a <strong>Landlord / Property Owner</strong> to manage listings, rooms, and tenant rent collections.</p>
+        <button type="button" class="btn btn-primary" onclick="window.openAuthModal()">Sign In with Demo Landlord Account</button>
+      </div>
+
+      <div id="landlord-content" class="hidden stack">
+        <div class="stats-grid" id="landlord-stats"></div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h2 style="margin-top: 0; font-size: 1.15rem;">Add New Boarding House</h2>
+            <form id="create-house-form" class="stack">
+              <div id="create-house-err" class="alert alert-error hidden"></div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="house-name">Boarding House Name</label>
+                  <input id="house-name" required minlength="3" placeholder="e.g. Emerald Student Dorm" />
+                </div>
+                <div class="field">
+                  <label for="house-campus">Nearest PSU Campus</label>
+                  <select id="house-campus">
+                    <option value="PSU Lingayen">PSU Lingayen</option>
+                    <option value="PSU Urdaneta">PSU Urdaneta</option>
+                    <option value="PSU Bayambang">PSU Bayambang</option>
+                    <option value="PSU San Carlos">PSU San Carlos</option>
+                    <option value="PSU Alaminos">PSU Alaminos</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="house-address">Street Address</label>
+                  <input id="house-address" required minlength="5" placeholder="e.g. 24 Alvear St." />
+                </div>
+                <div class="field">
+                  <label for="house-barangay">Barangay</label>
+                  <input id="house-barangay" required placeholder="e.g. Poblacion" />
+                </div>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="house-city">City / Municipality</label>
+                  <input id="house-city" required value="Lingayen" />
+                </div>
+                <div class="field">
+                  <label for="house-policy">Gender Policy</label>
+                  <select id="house-policy">
+                    <option value="Co-ed">Co-ed</option>
+                    <option value="Ladies Only">Ladies Only</option>
+                    <option value="Gentlemen Only">Gentlemen Only</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="house-lat">Latitude</label>
+                  <input id="house-lat" type="number" step="0.0001" required value="16.0255" />
+                </div>
+                <div class="field">
+                  <label for="house-lng">Longitude</label>
+                  <input id="house-lng" type="number" step="0.0001" required value="120.2295" />
+                </div>
+              </div>
+              <div class="row-actions">
+                <button type="button" id="btn-geocode-house" class="btn btn-secondary btn-sm">Auto-Locate via Nominatim</button>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="house-curfew">Curfew</label>
+                  <input id="house-curfew" value="10:00 PM" />
+                </div>
+                <div class="field">
+                  <label for="house-amenities">Amenities (comma-separated)</label>
+                  <input id="house-amenities" value="Wi-Fi, CCTV, Study Lounge" />
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary">Save Boarding House</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h2 style="margin-top: 0; font-size: 1.15rem;">My Listed Properties &amp; Rooms</h2>
+            <div id="landlord-houses-list" class="stack"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 style="margin-top: 0; font-size: 1.15rem;">Tenant Booking Requests</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tenant</th>
+                  <th>Property &amp; Room</th>
+                  <th>Move-in</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="landlord-bookings-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem;">
+            <h2 style="margin: 0; font-size: 1.15rem;">Tenant Rent Bills &amp; Cash Collection</h2>
+            <button type="button" id="btn-open-issue-bill" class="btn btn-primary btn-sm">+ Issue Monthly Bill</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tenant</th>
+                  <th>Room</th>
+                  <th>Month</th>
+                  <th>Due</th>
+                  <th>Total</th>
+                  <th>Paid</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="landlord-bills-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- AUTH MODAL -->
+  <div id="auth-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="auth-modal-title">Sign In or Create Account</h3>
+        <button type="button" class="btn btn-secondary btn-sm" data-close-modal="auth-modal">Close</button>
+      </div>
+
+      <div class="row-actions" style="margin-bottom: 1rem;">
+        <button type="button" id="auth-tab-login" class="btn btn-primary btn-sm">Sign In</button>
+        <button type="button" id="auth-tab-register" class="btn btn-secondary btn-sm">Create New Account</button>
+      </div>
+
+      <div id="auth-error" class="alert alert-error hidden"></div>
+
+      <form id="login-form" class="stack">
+        <div class="field">
+          <label for="login-email">Email</label>
+          <input id="login-email" type="email" required placeholder="tenant.demo@psu-student.test" />
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input id="login-password" type="password" required placeholder="Enter password" />
+        </div>
+        <button type="submit" class="btn btn-primary">Sign In</button>
+
+        <div style="border-top: 1px solid var(--border); padding-top: 0.75rem;">
+          <div class="muted" style="font-size: 0.8rem; margin-bottom: 0.45rem;">Quick Sample Accounts (for demo &amp; testing):</div>
+          <div class="row-actions">
+            <button type="button" id="btn-demo-tenant" class="btn btn-secondary btn-sm">Use Demo Tenant</button>
+            <button type="button" id="btn-demo-landlord" class="btn btn-secondary btn-sm">Use Demo Landlord</button>
+          </div>
+        </div>
+      </form>
+
+      <form id="register-form" class="stack hidden">
+        <div class="grid-2">
+          <div class="field">
+            <label for="reg-name">Full Name</label>
+            <input id="reg-name" required minlength="2" placeholder="Juan Dela Cruz" />
+          </div>
+          <div class="field">
+            <label for="reg-role">Account Role</label>
+            <select id="reg-role">
+              <option value="tenant">Tenant (Student / Boarder)</option>
+              <option value="landlord">Landlord (Property Owner)</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="reg-email">Email</label>
+            <input id="reg-email" type="email" required placeholder="juan@psu-student.test" />
+          </div>
+          <div class="field">
+            <label for="reg-phone">Mobile Number</label>
+            <input id="reg-phone" required minlength="7" placeholder="09171234567" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="reg-campus">PSU Campus</label>
+            <select id="reg-campus">
+              <option value="PSU Lingayen">PSU Lingayen</option>
+              <option value="PSU Urdaneta">PSU Urdaneta</option>
+              <option value="PSU Bayambang">PSU Bayambang</option>
+              <option value="PSU San Carlos">PSU San Carlos</option>
+              <option value="PSU Alaminos">PSU Alaminos</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="reg-password">Password (min 6 chars)</label>
+            <input id="reg-password" type="password" required minlength="6" />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary">Create Account &amp; Sign In</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- HOUSE DETAILS & BOOKING MODAL -->
+  <div id="house-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="house-modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="house-modal-title">Boarding House Rooms</h3>
+        <button type="button" class="btn btn-secondary btn-sm" data-close-modal="house-modal">Close</button>
+      </div>
+      <div id="house-modal-body" class="stack"></div>
+    </div>
+  </div>
+
+  <!-- LANDLORD MANAGEMENT MODAL (Add Room / Edit House / Issue Bill) -->
+  <div id="landlord-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="landlord-modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="landlord-modal-title">Manage</h3>
+        <button type="button" class="btn btn-secondary btn-sm" data-close-modal="landlord-modal">Close</button>
+      </div>
+      <div id="landlord-modal-body"></div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

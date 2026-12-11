@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Test Mode Payment Checkout — BoardTrack PSU</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+  <style>
+    .test-banner {
+      background: #b91c1c;
+      color: #ffffff;
+      text-align: center;
+      padding: 0.55rem 1rem;
+      font-weight: 700;
+      font-size: 0.9rem;
+    }
+    .checkout-shell {
+      max-width: 540px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+    }
+    .method-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0.6rem;
+      margin: 1rem 0;
+    }
+    .method-opt {
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      padding: 0.75rem;
+      text-align: center;
+      font-weight: 700;
+      cursor: pointer;
+      background: #ffffff;
+    }
+    .method-opt.selected {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+  </style>
+</head>
+<body>
+  <div class="test-banner">
+    SANDBOX TEST MODE — Simulated Payment Gateway. No real money moves. Never enter real card details.
+  </div>
+
+  <main class="checkout-shell">
+    <div class="card stack">
+      <div>
+        <span class="chip chip-accent">BoardTrack PSU · Sandbox Checkout</span>
+        <h1 style="margin: 0.5rem 0 0.2rem; font-size: 1.45rem;">Complete Rent Payment</h1>
+        <p class="muted" id="checkout-desc" style="margin: 0;">Loading invoice details...</p>
+      </div>
+
+      <div style="background: var(--surface-muted); padding: 1rem; border-radius: 10px;">
+        <div class="muted">Reference ID: <strong id="checkout-ref">—</strong></div>
+        <div style="font-size: 1.85rem; font-weight: 800; margin-top: 0.25rem;" id="checkout-amount">₱0.00</div>
+      </div>
+
+      <div>
+        <label style="font-size: 0.85rem; font-weight: 700; color: var(--text-muted);">
+          Select Test Payment Channel
+        </label>
+        <div class="method-grid" id="channel-grid">
+          <button type="button" class="method-opt selected" data-channel="GCASH">GCash (Test)</button>
+          <button type="button" class="method-opt" data-channel="MAYA">Maya (Test)</button>
+          <button type="button" class="method-opt" data-channel="QRPH">QR Ph (Test)</button>
+          <button type="button" class="method-opt" data-channel="CARD">Test Card 4242</button>
+        </div>
+      </div>
+
+      <div id="checkout-error" class="alert alert-error hidden"></div>
+
+      <div class="stack">
+        <button type="button" id="btn-pay-success" class="btn btn-primary">
+          Proceed &amp; Confirm Test Payment
+        </button>
+        <div class="grid-2">
+          <button type="button" id="btn-pay-fail" class="btn btn-secondary">Simulate Failure</button>
+          <button type="button" id="btn-pay-cancel" class="btn btn-secondary">Cancel Payment</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const externalId = params.get('externalId') || '';
+    const amount = Number(params.get('amount') || 0);
+    const desc = params.get('desc') || 'Monthly Boarding House Rent (TEST MODE)';
+    const sig = params.get('sig') || '';
+    let selectedChannel = 'GCASH';
+
+    document.getElementById('checkout-ref').textContent = externalId || 'Invalid Reference';
+    document.getElementById('checkout-desc').textContent = desc;
+    document.getElementById('checkout-amount').textContent = `₱${amount.toLocaleString('en-PH', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+
+    document.querySelectorAll('.method-opt').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.method-opt').forEach((b) => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        selectedChannel = btn.dataset.channel;
+      });
+    });
+
+    async function sendWebhook(status) {
+      const errBox = document.getElementById('checkout-error');
+      errBox.classList.add('hidden');
+      const buttons = document.querySelectorAll('button');
+      buttons.forEach((b) => (b.disabled = true));
+
+      try {
+        const res = await fetch('/api/payments/webhook', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-boardtrack-signature': sig,
+          },
+          body: JSON.stringify({
+            external_id: externalId,
+            status,
+            channel: selectedChannel,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Webhook verification failed.');
+        }
+
+        const redirectStatus = status === 'PAID' ? 'success' : status.toLowerCase();
+        const receiptParam = data.receiptNo ? `&receipt=${encodeURIComponent(data.receiptNo)}` : '';
+        window.location.href = `/?payment=${redirectStatus}&ref=${encodeURIComponent(externalId)}${receiptParam}`;
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove('hidden');
+        buttons.forEach((b) => (b.disabled = false));
+      }
+    }
+
+    document.getElementById('btn-pay-success').addEventListener('click', () => sendWebhook('PAID'));
+    document.getElementById('btn-pay-fail').addEventListener('click', () => sendWebhook('FAILED'));
+    document.getElementById('btn-pay-cancel').addEventListener('click', () => sendWebhook('CANCELLED'));
+  </script>
+</body>
+</html>
