@@ -5,6 +5,7 @@ import { seedDatabase } from './db/seed.js';
 const PORT = Number(process.env.PORT) || 3000;
 
 async function startServer() {
+  console.log('Xendit key detected:', Boolean(process.env.XENDIT_SECRET_KEY));
   await initDatabase();
   const seedResult = seedDatabase({ force: false });
   if (seedResult.seeded) {
