@@ -3,7 +3,7 @@
 A full-stack Node.js (ES Modules) web application for Pangasinan State University (PSU) students and boarding house landlords to discover verified campus housing on an interactive map, manage room bookings, track monthly rent with automatic late penalties, and collect rent payments online in test/sandbox mode.
 
 - **Case Study:** ELEC3 CS-10 — Boarding House Finder and Rent Tracker
-- **Live URL:** `<add-your-deployed-render-or-railway-url-here>`
+- **Live URL:** `https://board-tracker.onrender.com`
 - **Architecture Page:** `/architecture` ([docs/architecture.html](docs/architecture.html))
 - **AI Slop Comparison Page:** `/compare` ([public/compare.html](public/compare.html))
 
@@ -32,8 +32,6 @@ Students across Pangasinan State University campuses (Lingayen, Urdaneta, Bayamb
 - **Role-Based Booking Workflow:** Tenants submit booking requests (`pending`); landlords approve and activate tenancies (`active`), automatically updating `occupied_beds` and issuing the first monthly rent bill.
 - **Rent Tracker & Late Penalty Engine:** Dynamically computes 2% late penalty per 30 days past due date (`calculateLatePenalty`), aggregates totals (`summarizeBillsByStatus`), and exports RFC-4180 CSV ledgers (`GET /api/bills/export/csv`).
 - **Online Test Payment & Official Receipts:** Supports Xendit Test Mode, Stripe Test Mode, and a built-in HMAC-verified Sandbox Checkout (`/sandbox-checkout.html`), confirming bills only after webhook signature verification.
-
-> **Presentation Tip:** Add screenshots of the Finder map, Tenant Rent Tracker, Landlord Portal, Checkout flow, and API responses in `docs/screenshots/` and link them here before presentation day.
 
 ---
 
@@ -276,8 +274,8 @@ Open `/compare` inside the app (or [public/compare.html](public/compare.html)). 
 
 ## 15. Contributors
 
-| Name | GitHub Username | Role |
+| Name | GitHub Username |
 | --- | --- | --- |
-| *Member 1* | `@username1` | Backend API, SQLite Schema & Seed, Auth/RBAC |
-| *Member 2* | `@username2` | External APIs (Nominatim/OSRM), Payment Webhooks, Unit Tests |
-| *Member 3* | `@username3` | Frontend UI/UX, Leaflet Map, Architecture & Compare Pages, Docs |
+| *Member 1* | `Marc Angelo Yapit` 
+| *Member 2* | `Jay-r Cadorna` 
+| *Member 3* | `Hero Absalon` 
