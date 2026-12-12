@@ -3,7 +3,7 @@
 A full-stack Node.js (ES Modules) web application for Pangasinan State University (PSU) students and boarding house landlords to discover verified campus housing on an interactive map, manage room bookings, track monthly rent with automatic late penalties, and collect rent payments online in test/sandbox mode.
 
 - **Case Study:** ELEC3 CS-10 — Boarding House Finder and Rent Tracker
-- **Live URL:** `https://board-tracker.onrender.com/`
+- **Live URL:** `https://board-tracker.onrender.com`
 - **Architecture Page:** `/architecture` ([docs/architecture.html](docs/architecture.html))
 - **AI Slop Comparison Page:** `/compare` ([public/compare.html](public/compare.html))
 
