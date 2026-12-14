@@ -5,6 +5,9 @@ const state = {
   campuses: {},
   map: null,
   markersLayer: null,
+  routeLayer: null,
+  pickerMap: null,
+  pickerMarker: null,
   activeTab: 'finder',
 };
 
@@ -231,14 +234,35 @@ document.getElementById('register-form').addEventListener('submit', async (e) =>
 });
 
 // Leaflet Map Setup
+function createBaseTileLayers() {
+  const osm = window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors',
+    maxZoom: 19,
+    referrerPolicy: 'origin',
+  });
+  const esri = window.L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    {
+      attribution: 'Tiles &copy; Esri',
+      maxZoom: 19,
+    }
+  );
+  return { osm, esri };
+}
+
 function initMap() {
   if (typeof window.L === 'undefined' || state.map) return;
   state.map = window.L.map('map').setView([16.0265, 120.2286], 12);
-  window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; OpenStreetMap contributors',
-    maxZoom: 19,
-    referrerPolicy: 'origin', // OSM tile servers require a Referer header
-  }).addTo(state.map);
+  const layers = createBaseTileLayers();
+  layers.osm.addTo(state.map);
+  window.L.control
+    .layers({
+      OpenStreetMap: layers.osm,
+      'Esri Street': layers.esri,
+    })
+    .addTo(state.map);
+
+  state.routeLayer = window.L.layerGroup().addTo(state.map);
   state.markersLayer = window.L.layerGroup().addTo(state.map);
 }
 
@@ -283,6 +307,7 @@ async function checkOsrmRoute(house) {
   const badge = document.getElementById('route-badge');
   const info = document.getElementById('route-info');
   badge.textContent = 'Calculating OSRM route...';
+  if (state.routeLayer) state.routeLayer.clearLayers();
   if (state.map) state.map.setView([house.lat, house.lng], 15);
 
   try {
@@ -299,6 +324,21 @@ async function checkOsrmRoute(house) {
     )}</strong>: ${r.distanceKm} km (~${r.walkMinutes} min walk / ~${r.tricycleMinutes} min tricycle) · <em>${escapeHtml(
       r.source
     )}</em>${r.warning ? `<br/><span style="color:#b45309;">${escapeHtml(r.warning)}</span>` : ''}`;
+
+    const cardDistChip = document.querySelector(`[data-house-distance="${house.id}"]`);
+    if (cardDistChip) {
+      cardDistChip.textContent = `${r.distanceKm} km (${r.walkMinutes}m walk)`;
+    }
+
+    if (state.map && state.routeLayer && Array.isArray(r.coordinates) && r.coordinates.length >= 2) {
+      const polyline = window.L.polyline(r.coordinates, {
+        color: '#1d4ed8',
+        weight: 4,
+        opacity: 0.85,
+        dashArray: r.source === 'haversine-fallback' ? '6 6' : null,
+      }).addTo(state.routeLayer);
+      state.map.fitBounds(polyline.getBounds(), { padding: [36, 36], maxZoom: 16 });
+    }
   } catch (err) {
     badge.textContent = 'Route error';
     info.textContent = err.message;
@@ -350,7 +390,7 @@ async function loadHouses() {
               )}, ${escapeHtml(h.city)}</div>
               <div class="house-meta">
                 <span class="chip chip-accent">${escapeHtml(h.nearest_campus)}</span>
-                <span class="chip">${h.distance_km} km (${h.walk_minutes}m walk)</span>
+                <span class="chip" data-house-distance="${h.id}">${h.distance_km} km (${h.walk_minutes}m walk)</span>
                 <span class="chip">${escapeHtml(h.gender_policy)}</span>
                 <span class="chip ${h.available_beds > 0 ? 'chip-primary' : 'chip-danger'}">${
                   h.available_beds
@@ -391,6 +431,21 @@ async function loadHouses() {
     document.getElementById(id).addEventListener('input', loadHouses);
   }
 );
+
+document.getElementById('btn-reset-filters').addEventListener('click', () => {
+  document.getElementById('filter-campus').value = 'ALL';
+  document.getElementById('filter-policy').value = 'ALL';
+  document.getElementById('filter-room-type').value = 'ALL';
+  document.getElementById('filter-max-rent').value = '';
+  document.getElementById('filter-search').value = '';
+  document.getElementById('geo-query').value = '';
+  document.getElementById('geo-status').textContent = '';
+  if (state.routeLayer) state.routeLayer.clearLayers();
+  document.getElementById('route-badge').textContent = 'Click a house for OSRM route';
+  document.getElementById('route-info').textContent =
+    'Gold pins show PSU campuses. Green pins show available boarding houses.';
+  loadHouses();
+});
 
 document.getElementById('btn-geo-search').addEventListener('click', async () => {
   const q = document.getElementById('geo-query').value.trim();
@@ -554,6 +609,11 @@ async function loadTenantPortal() {
   contentEl.classList.remove('hidden');
   csvBtn.classList.remove('hidden');
 
+  initLandlordPickerMap();
+  setTimeout(() => {
+    if (state.pickerMap) state.pickerMap.invalidateSize();
+  }, 150);
+
   try {
     const [billsData, bookingsData, paymentsData] = await Promise.all([
       apiFetch('/api/bills'),
@@ -678,6 +738,11 @@ async function loadLandlordPortal() {
   guestEl.classList.add('hidden');
   contentEl.classList.remove('hidden');
   csvBtn.classList.remove('hidden');
+
+  initLandlordPickerMap();
+  setTimeout(() => {
+    if (state.pickerMap) state.pickerMap.invalidateSize();
+  }, 150);
 
   try {
     const [housesData, bookingsData, billsData] = await Promise.all([
@@ -896,6 +961,98 @@ document.getElementById('btn-export-csv-landlord').addEventListener('click', () 
   }
 });
 
+// Landlord Interactive Address Map Picker (click or drag pin like online shop checkout)
+function initLandlordPickerMap() {
+  if (typeof window.L === 'undefined' || state.pickerMap) return;
+  const container = document.getElementById('landlord-picker-map');
+  if (!container) return;
+
+  const initialLat = Number(document.getElementById('house-lat').value) || 16.0255;
+  const initialLng = Number(document.getElementById('house-lng').value) || 120.2295;
+
+  state.pickerMap = window.L.map('landlord-picker-map').setView([initialLat, initialLng], 15);
+  const layers = createBaseTileLayers();
+  layers.osm.addTo(state.pickerMap);
+  window.L.control
+    .layers({
+      OpenStreetMap: layers.osm,
+      'Esri Street': layers.esri,
+    })
+    .addTo(state.pickerMap);
+
+  state.pickerMarker = window.L.marker([initialLat, initialLng], { draggable: true }).addTo(
+    state.pickerMap
+  );
+  state.pickerMarker.bindPopup('Drag pin or click map to set boarding house address');
+
+  state.pickerMap.on('click', (e) => {
+    moveLandlordPin(e.latlng.lat, e.latlng.lng, true);
+  });
+
+  state.pickerMarker.on('dragend', () => {
+    const pos = state.pickerMarker.getLatLng();
+    moveLandlordPin(pos.lat, pos.lng, true);
+  });
+}
+
+async function moveLandlordPin(lat, lng, shouldReverseGeocode = true) {
+  const numLat = Number(lat);
+  const numLng = Number(lng);
+  document.getElementById('house-lat').value = numLat.toFixed(5);
+  document.getElementById('house-lng').value = numLng.toFixed(5);
+
+  if (state.pickerMarker) {
+    state.pickerMarker.setLatLng([numLat, numLng]);
+  }
+  if (state.pickerMap) {
+    state.pickerMap.panTo([numLat, numLng]);
+  }
+
+  if (!shouldReverseGeocode) return;
+
+  const statusEl = document.getElementById('picker-geo-status');
+  statusEl.textContent = `Pin set to ${numLat.toFixed(5)}, ${numLng.toFixed(5)} — looking up address...`;
+
+  try {
+    const data = await apiFetch(`/api/geo/reverse?lat=${numLat}&lng=${numLng}`);
+    const loc = data.location;
+    if (loc.street) document.getElementById('house-address').value = loc.street;
+    if (loc.barangay) document.getElementById('house-barangay').value = loc.barangay;
+    if (loc.city) document.getElementById('house-city').value = loc.city;
+    statusEl.textContent = `Pinned: ${loc.displayName}`;
+  } catch (err) {
+    statusEl.textContent = `Pin moved (${numLat.toFixed(5)}, ${numLng.toFixed(5)}). ${err.message}`;
+  }
+}
+
+document.getElementById('house-campus').addEventListener('change', (e) => {
+  const campus = state.campuses[e.target.value];
+  if (!campus) return;
+  if (state.pickerMap) state.pickerMap.setView([campus.lat, campus.lng], 15);
+  moveLandlordPin(campus.lat, campus.lng, false);
+  document.getElementById('house-city').value = campus.city;
+  document.getElementById('picker-geo-status').textContent = `Centered near ${e.target.value}. Click map to pin exact house.`;
+});
+
+document.getElementById('btn-gps-house').addEventListener('click', () => {
+  const statusEl = document.getElementById('picker-geo-status');
+  if (!navigator.geolocation) {
+    statusEl.textContent = 'Browser GPS geolocation is not supported here.';
+    return;
+  }
+  statusEl.textContent = 'Requesting current GPS location...';
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      if (state.pickerMap) state.pickerMap.setView([pos.coords.latitude, pos.coords.longitude], 16);
+      moveLandlordPin(pos.coords.latitude, pos.coords.longitude, true);
+    },
+    (err) => {
+      statusEl.textContent = `GPS unavailable (${err.message}). Click the map to pin manually.`;
+    },
+    { enableHighAccuracy: true, timeout: 6000 }
+  );
+});
+
 // Geocode helper in Add House form
 document.getElementById('btn-geocode-house').addEventListener('click', async () => {
   const q = `${document.getElementById('house-address').value} ${
@@ -906,11 +1063,13 @@ document.getElementById('btn-geocode-house').addEventListener('click', async () 
   try {
     const data = await apiFetch(`/api/geo/search?q=${encodeURIComponent(q)}`);
     if (!data.results || data.results.length === 0) {
-      throw new Error('Address not found on OpenStreetMap. Enter coordinates manually.');
+      throw new Error('Address not found on OpenStreetMap. Click the map to pin manually.');
     }
-    document.getElementById('house-lat').value = data.results[0].lat.toFixed(5);
-    document.getElementById('house-lng').value = data.results[0].lng.toFixed(5);
-    showGlobalAlert(`Coordinates filled from Nominatim: ${data.results[0].displayName}`);
+    const top = data.results[0];
+    if (state.pickerMap) state.pickerMap.setView([top.lat, top.lng], 16);
+    moveLandlordPin(top.lat, top.lng, false);
+    document.getElementById('picker-geo-status').textContent = `Located: ${top.displayName}`;
+    showGlobalAlert(`Coordinates filled from Nominatim: ${top.displayName}`);
   } catch (err) {
     errBox.textContent = err.message;
     errBox.classList.remove('hidden');

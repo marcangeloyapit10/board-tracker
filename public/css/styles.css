@@ -304,6 +304,15 @@ a:focus-visible {
   z-index: 1;
 }
 
+#landlord-picker-map {
+  width: 100%;
+  height: 260px;
+  border-radius: var(--radius-sm);
+  border: 1px solid #bac4b8;
+  cursor: crosshair;
+  z-index: 1;
+}
+
 /* Filters & Forms */
 .filter-bar {
   display: grid;

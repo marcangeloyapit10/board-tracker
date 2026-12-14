@@ -15,4 +15,4 @@ services:
       - key: NOMINATIM_USER_AGENT
         value: BoardTrackPSU/1.0 (elec3-case-study@psu.edu.ph)
       - key: OSRM_BASE_URL
-        value: https://router.project-osrm.org
+        value: https://routing.openstreetmap.de/routed-foot

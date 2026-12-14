@@ -5,6 +5,7 @@ import {
   computeHaversineKm,
   geocodeAddress,
   getRouteToCampus,
+  reverseGeocode,
 } from '../src/services/geoService.js';
 
 describe('geoService (mocked external Nominatim & OSRM APIs)', () => {
@@ -53,7 +54,18 @@ describe('geoService (mocked external Nominatim & OSRM APIs)', () => {
     mock.method(globalThis, 'fetch', async () => ({
       ok: true,
       json: async () => ({
-        routes: [{ distance: 850, duration: 600 }],
+        routes: [
+          {
+            distance: 850,
+            duration: 600,
+            geometry: {
+              coordinates: [
+                [120.2312, 16.0251],
+                [120.2286, 16.0265],
+              ],
+            },
+          },
+        ],
       }),
     }));
 
@@ -63,8 +75,12 @@ describe('geoService (mocked external Nominatim & OSRM APIs)', () => {
       campus: 'PSU Lingayen',
     });
     assert.equal(live.distanceKm, 0.85);
-    assert.equal(live.walkMinutes, 10);
+    assert.equal(live.walkMinutes, 11);
     assert.equal(live.source, 'osrm-live');
+    assert.deepEqual(live.coordinates, [
+      [16.0251, 120.2312],
+      [16.0265, 120.2286],
+    ]);
 
     clearGeoCache();
     mock.restoreAll();
@@ -79,10 +95,33 @@ describe('geoService (mocked external Nominatim & OSRM APIs)', () => {
     });
     assert.equal(fallback.source, 'haversine-fallback');
     assert.ok(fallback.warning.includes('unreachable'));
+    assert.equal(fallback.coordinates.length, 2);
 
     await assert.rejects(
       getRouteToCampus({ lat: 999, lng: 120, campus: 'PSU Lingayen' }),
       /Valid latitude/
     );
+  });
+
+  test('reverseGeocode resolves street, barangay, city and rejects invalid coords', async () => {
+    mock.method(globalThis, 'fetch', async () => ({
+      ok: true,
+      json: async () => ({
+        display_name: '24 Alvear St, Poblacion, Lingayen, Pangasinan',
+        address: {
+          house_number: '24',
+          road: 'Alvear St',
+          suburb: 'Poblacion',
+          city: 'Lingayen',
+        },
+      }),
+    }));
+
+    const loc = await reverseGeocode(16.0255, 120.2295);
+    assert.equal(loc.street, '24 Alvear St');
+    assert.equal(loc.barangay, 'Poblacion');
+    assert.equal(loc.city, 'Lingayen');
+
+    await assert.rejects(reverseGeocode('bad', 120), /Valid latitude/);
   });
 });

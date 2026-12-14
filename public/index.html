@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>BoardTrack PSU — Boarding House Finder &amp; Rent Tracker</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -99,6 +100,10 @@
           <div class="field">
             <label for="filter-search">Keyword / Barangay</label>
             <input id="filter-search" type="text" placeholder="e.g. Poblacion, Alvear..." />
+          </div>
+          <div class="field" style="justify-content: flex-end;">
+            <label style="visibility: hidden;">Reset</label>
+            <button type="button" id="btn-reset-filters" class="btn btn-secondary">Reset Filters</button>
           </div>
         </form>
 
@@ -285,18 +290,26 @@
                   </select>
                 </div>
               </div>
+              <div class="field">
+                <label>Pin Exact Location on Map (Click map or drag pin to auto-fill address)</label>
+                <div id="landlord-picker-map" aria-label="Pin boarding house address on map"></div>
+                <div id="picker-geo-status" class="muted" style="font-size: 0.82rem; margin-top: 0.25rem;">
+                  Click anywhere on the map or drag the pin—just like online shop address registration.
+                </div>
+              </div>
               <div class="grid-2">
                 <div class="field">
                   <label for="house-lat">Latitude</label>
-                  <input id="house-lat" type="number" step="0.0001" required value="16.0255" />
+                  <input id="house-lat" type="number" step="0.00001" required value="16.0255" />
                 </div>
                 <div class="field">
                   <label for="house-lng">Longitude</label>
-                  <input id="house-lng" type="number" step="0.0001" required value="120.2295" />
+                  <input id="house-lng" type="number" step="0.00001" required value="120.2295" />
                 </div>
               </div>
               <div class="row-actions">
                 <button type="button" id="btn-geocode-house" class="btn btn-secondary btn-sm">Auto-Locate via Nominatim</button>
+                <button type="button" id="btn-gps-house" class="btn btn-secondary btn-sm">Use My GPS Location</button>
               </div>
               <div class="grid-2">
                 <div class="field">

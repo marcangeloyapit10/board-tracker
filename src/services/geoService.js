@@ -3,6 +3,7 @@ import { AppError } from '../utils/errors.js';
 
 const CACHE_TTL_MS = 1000 * 60 * 30; // 30 minutes cache
 const geocodeCache = new Map();
+const reverseCache = new Map();
 const routeCache = new Map();
 let lastNominatimRequestAt = 0;
 
@@ -14,7 +15,10 @@ function getUserAgent() {
 }
 
 function getOsrmBaseUrl() {
-  return (process.env.OSRM_BASE_URL || 'https://router.project-osrm.org').replace(/\/$/, '');
+  return (process.env.OSRM_BASE_URL || 'https://routing.openstreetmap.de/routed-foot').replace(
+    /\/$/,
+    ''
+  );
 }
 
 /**
@@ -93,6 +97,87 @@ export async function geocodeAddress(query) {
 }
 
 /**
+ * Decodes a Valhalla precision-6 encoded polyline into [lat, lng] pairs.
+ */
+function decodePolyline6(encoded) {
+  const coords = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  while (index < encoded.length) {
+    let b;
+    let shift = 0;
+    let result = 0;
+    do {
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20);
+    lat += result & 1 ? ~(result >> 1) : result >> 1;
+
+    shift = 0;
+    result = 0;
+    do {
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20);
+    lng += result & 1 ? ~(result >> 1) : result >> 1;
+
+    coords.push([lat / 1e6, lng / 1e6]);
+  }
+  return coords;
+}
+
+/**
+ * Queries Valhalla FOSSGIS pedestrian routing as a fast backup when OSRM times out.
+ */
+async function fetchValhallaPedestrianRoute(numLat, numLng, campusCoord, campus) {
+  const res = await fetch('https://valhalla1.openstreetmap.de/route', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'User-Agent': getUserAgent(),
+    },
+    body: JSON.stringify({
+      locations: [
+        { lat: numLat, lon: numLng },
+        { lat: campusCoord.lat, lon: campusCoord.lng },
+      ],
+      costing: 'pedestrian',
+      directions_options: { units: 'kilometers' },
+    }),
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!res.ok) {
+    throw new AppError(`Valhalla routing returned ${res.status}`, 502);
+  }
+  const json = await res.json();
+  const leg = json?.trip?.legs?.[0];
+  if (!leg) {
+    throw new AppError('No Valhalla pedestrian route found.', 404);
+  }
+  const distanceKm = Number((leg.summary?.length || 0).toFixed(2));
+  const walkMinutes = Math.max(1, Math.round((distanceKm / 4.5) * 60));
+  const tricycleMinutes = Math.max(1, Math.round((distanceKm / 18) * 60));
+  const coordinates = leg.shape
+    ? decodePolyline6(leg.shape)
+    : [
+        [numLat, numLng],
+        [campusCoord.lat, campusCoord.lng],
+      ];
+
+  return {
+    campus,
+    distanceKm,
+    walkMinutes,
+    tricycleMinutes,
+    coordinates,
+    source: 'valhalla-pedestrian',
+  };
+}
+
+/**
  * Fetches walking/commute route distance & duration from OSRM to a PSU Campus.
  * Intentionally demonstrates a Promise .then().catch().finally() chain.
  *
@@ -117,7 +202,7 @@ export function getRouteToCampus({ lat, lng, campus }) {
     return Promise.resolve({ ...cached.data, cached: true });
   }
 
-  const osrmUrl = `${getOsrmBaseUrl()}/route/v1/foot/${numLng},${numLat};${campusCoord.lng},${campusCoord.lat}?overview=false`;
+  const osrmUrl = `${getOsrmBaseUrl()}/route/v1/foot/${numLng},${numLat};${campusCoord.lng},${campusCoord.lat}?overview=full&geometries=geojson`;
 
   let fetchedStatus = 'pending';
 
@@ -137,8 +222,15 @@ export function getRouteToCampus({ lat, lng, campus }) {
       }
       const route = json.routes[0];
       const distanceKm = Number((route.distance / 1000).toFixed(2));
-      const walkMinutes = Math.max(1, Math.round(route.duration / 60));
+      // Public OSRM demo server returns car-speed duration even on /foot/; compute walking time at 4.5 km/h
+      const walkMinutes = Math.max(1, Math.round((distanceKm / 4.5) * 60));
       const tricycleMinutes = Math.max(1, Math.round((distanceKm / 18) * 60));
+      const coordinates = Array.isArray(route.geometry?.coordinates)
+        ? route.geometry.coordinates.map(([lngVal, latVal]) => [latVal, lngVal])
+        : [
+            [numLat, numLng],
+            [campusCoord.lat, campusCoord.lng],
+          ];
       fetchedStatus = 'osrm';
 
       const payload = {
@@ -146,28 +238,46 @@ export function getRouteToCampus({ lat, lng, campus }) {
         distanceKm,
         walkMinutes,
         tricycleMinutes,
+        coordinates,
         source: 'osrm-live',
       };
       routeCache.set(cacheKey, { data: payload, expiresAt: Date.now() + CACHE_TTL_MS });
       return payload;
     })
-    .catch((err) => {
+    .catch(async (err) => {
       if (err instanceof AppError && err.statusCode === 400) {
         throw err;
       }
-      // Graceful fallback using Haversine formula if OSRM is temporarily unavailable
-      fetchedStatus = 'fallback';
-      const distanceKm = computeHaversineKm(numLat, numLng, campusCoord.lat, campusCoord.lng);
-      const walkMinutes = Math.max(2, Math.round((distanceKm / 4.5) * 60));
-      const tricycleMinutes = Math.max(1, Math.round((distanceKm / 18) * 60));
-      return {
-        campus,
-        distanceKm,
-        walkMinutes,
-        tricycleMinutes,
-        source: 'haversine-fallback',
-        warning: 'OSRM routing server was unreachable; showing straight-line estimate.',
-      };
+      // Try Valhalla pedestrian routing if OSRM demo server timed out or is busy
+      try {
+        const valhallaPayload = await fetchValhallaPedestrianRoute(
+          numLat,
+          numLng,
+          campusCoord,
+          campus
+        );
+        fetchedStatus = 'valhalla';
+        routeCache.set(cacheKey, { data: valhallaPayload, expiresAt: Date.now() + CACHE_TTL_MS });
+        return valhallaPayload;
+      } catch {
+        // Final graceful fallback using Haversine formula if all routing servers are unreachable
+        fetchedStatus = 'fallback';
+        const distanceKm = computeHaversineKm(numLat, numLng, campusCoord.lat, campusCoord.lng);
+        const walkMinutes = Math.max(2, Math.round((distanceKm / 4.5) * 60));
+        const tricycleMinutes = Math.max(1, Math.round((distanceKm / 18) * 60));
+        return {
+          campus,
+          distanceKm,
+          walkMinutes,
+          tricycleMinutes,
+          coordinates: [
+            [numLat, numLng],
+            [campusCoord.lat, campusCoord.lng],
+          ],
+          source: 'haversine-fallback',
+          warning: 'OSRM routing server was unreachable; showing straight-line estimate.',
+        };
+      }
     })
     .finally(() => {
       if (process.env.NODE_ENV === 'development') {
@@ -176,7 +286,81 @@ export function getRouteToCampus({ lat, lng, campus }) {
     });
 }
 
+/**
+ * Reverse-geocodes map coordinates into street, barangay, and city using Nominatim.
+ * Used by the Landlord interactive map pin picker.
+ *
+ * @param {number} lat
+ * @param {number} lng
+ * @returns {Promise<{ displayName: string, street: string, barangay: string, city: string, lat: number, lng: number }>}
+ */
+export async function reverseGeocode(lat, lng) {
+  const numLat = Number(lat);
+  const numLng = Number(lng);
+  if (Number.isNaN(numLat) || Number.isNaN(numLng) || numLat < -90 || numLat > 90 || numLng < -180 || numLng > 180) {
+    throw new AppError('Valid latitude and longitude are required.', 400);
+  }
+
+  const cacheKey = `${numLat.toFixed(5)},${numLng.toFixed(5)}`;
+  const cached = reverseCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  const elapsed = Date.now() - lastNominatimRequestAt;
+  if (elapsed < 1050 && process.env.NODE_ENV !== 'test') {
+    await new Promise((resolve) => setTimeout(resolve, 1050 - elapsed));
+  }
+  lastNominatimRequestAt = Date.now();
+
+  const url = new URL('https://nominatim.openstreetmap.org/reverse');
+  url.searchParams.set('lat', String(numLat));
+  url.searchParams.set('lon', String(numLng));
+  url.searchParams.set('format', 'json');
+  url.searchParams.set('addressdetails', '1');
+
+  try {
+    const res = await fetch(url.toString(), {
+      headers: {
+        'User-Agent': getUserAgent(),
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+
+    if (!res.ok) {
+      throw new AppError(`Reverse geocode returned status ${res.status}.`, 502);
+    }
+
+    const raw = await res.json();
+    const addr = raw.address || {};
+    const streetParts = [addr.house_number, addr.road || addr.pedestrian || addr.residential].filter(Boolean);
+    const street = streetParts.join(' ') || raw.name || '';
+    const barangay = addr.suburb || addr.village || addr.neighbourhood || addr.quarter || '';
+    const city = addr.city || addr.town || addr.municipality || addr.county || '';
+
+    const mapped = {
+      displayName: raw.display_name || `${numLat.toFixed(5)}, ${numLng.toFixed(5)}`,
+      street,
+      barangay,
+      city,
+      lat: numLat,
+      lng: numLng,
+    };
+
+    reverseCache.set(cacheKey, { data: mapped, expiresAt: Date.now() + CACHE_TTL_MS });
+    return mapped;
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    throw new AppError(
+      'Unable to reverse-geocode this pin right now. You can still type the address manually.',
+      502
+    );
+  }
+}
+
 export function clearGeoCache() {
   geocodeCache.clear();
+  reverseCache.clear();
   routeCache.clear();
 }

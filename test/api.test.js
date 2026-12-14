@@ -19,7 +19,7 @@ describe('BoardTrack PSU REST API end-to-end tests', () => {
     const realFetch = globalThis.fetch;
     mock.method(globalThis, 'fetch', async (url, options) => {
       const target = String(url);
-      if (target.includes('router.project-osrm.org')) {
+      if (target.includes('route/v1/foot')) {
         return {
           ok: true,
           json: async () => ({ routes: [{ distance: 420, duration: 300 }] }),

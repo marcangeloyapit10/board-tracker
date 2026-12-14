@@ -1,11 +1,16 @@
 import { getTableCounts } from '../db/seed.js';
-import { geocodeAddress, getRouteToCampus } from '../services/geoService.js';
+import { geocodeAddress, getRouteToCampus, reverseGeocode } from '../services/geoService.js';
 import { readRecentAuditLogs } from '../utils/auditLogger.js';
 import { asyncHandler } from '../utils/errors.js';
 
 export const searchLocation = asyncHandler(async (req, res) => {
   const results = await geocodeAddress(req.query.q);
   res.json({ results });
+});
+
+export const reverseLocation = asyncHandler(async (req, res) => {
+  const location = await reverseGeocode(req.query.lat, req.query.lng);
+  res.json({ location });
 });
 
 export const computeCampusRoute = asyncHandler(async (req, res) => {
