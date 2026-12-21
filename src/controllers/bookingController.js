@@ -1,7 +1,13 @@
 import { execute, queryAll, queryOne, runInTransaction } from '../db/database.js';
+import { listEmailLogsForUser, sendBookingApprovalEmail } from '../services/emailService.js';
 import { logAuditEvent } from '../utils/auditLogger.js';
 import { AppError, asyncHandler } from '../utils/errors.js';
 import { requireDateString } from '../utils/validators.js';
+
+export const getMyEmailLogs = asyncHandler(async (req, res) => {
+  const emails = listEmailLogsForUser(req.user.email);
+  res.json({ emails });
+});
 
 export const listBookings = asyncHandler(async (req, res) => {
   let bookings;
@@ -78,9 +84,11 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
   }
 
   const booking = queryOne(
-    `SELECT b.*, bh.landlord_id
+    `SELECT b.*, bh.landlord_id, bh.name AS house_name,
+            t.email AS tenant_email, t.full_name AS tenant_name
      FROM bookings b
      JOIN boarding_houses bh ON bh.id = b.boarding_house_id
+     JOIN users t ON t.id = b.tenant_id
      WHERE b.id = ?`,
     [bookingId]
   );
@@ -148,5 +156,18 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
   });
 
   logAuditEvent('BOOKING_UPDATED', `Booking #${bookingId} changed to ${nextStatus}`);
-  res.json({ booking: updated });
+
+  let emailNotification = null;
+  if (nextStatus === 'approved' || nextStatus === 'active') {
+    emailNotification = await sendBookingApprovalEmail({
+      toEmail: booking.tenant_email,
+      tenantName: booking.tenant_name,
+      houseName: booking.house_name,
+      roomNumber: room.room_number,
+      moveInDate: booking.move_in_date,
+      status: nextStatus,
+    });
+  }
+
+  res.json({ booking: updated, emailNotification });
 });

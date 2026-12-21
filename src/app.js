@@ -8,9 +8,11 @@ import { requestLogger } from './middleware/requestLogger.js';
 import authRoutes from './routes/authRoutes.js';
 import billRoutes from './routes/billRoutes.js';
 import bookingRoutes from './routes/bookingRoutes.js';
+import chatRoutes from './routes/chatRoutes.js';
 import geoRoutes from './routes/geoRoutes.js';
 import houseRoutes from './routes/houseRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
+import reportRoutes from './routes/reportRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -63,6 +65,8 @@ export function createApp() {
   app.use('/api/bookings', bookingRoutes);
   app.use('/api/bills', billRoutes);
   app.use('/api/payments', paymentRoutes);
+  app.use('/api/chat', chatRoutes);
+  app.use('/api/reports', reportRoutes);
   app.use('/api', geoRoutes);
 
   // 404 for unknown API endpoints

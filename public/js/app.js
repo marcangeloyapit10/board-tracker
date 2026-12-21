@@ -8,6 +8,7 @@ const state = {
   routeLayer: null,
   pickerMap: null,
   pickerMarker: null,
+  activeChat: null,
   activeTab: 'finder',
 };
 
@@ -83,10 +84,51 @@ document.querySelectorAll('[data-close-modal]').forEach((btn) => {
   btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
 });
 
+function openPhotoPreview(src, caption = 'Photo Preview') {
+  const img = document.getElementById('photo-preview-img');
+  const title = document.getElementById('photo-preview-title');
+  const cap = document.getElementById('photo-preview-caption');
+  if (!img) return;
+  img.src = src;
+  img.alt = caption;
+  title.textContent = caption;
+  cap.textContent = caption;
+  openModal('photo-preview-modal');
+}
+
+document.addEventListener('click', (e) => {
+  const previewTarget = e.target.closest('[data-preview-img]');
+  if (previewTarget) {
+    openPhotoPreview(previewTarget.getAttribute('src'), previewTarget.dataset.previewCaption || 'Photo Preview');
+    return;
+  }
+  if (e.target.classList?.contains('modal-backdrop') && e.target.id === 'photo-preview-modal') {
+    closeModal('photo-preview-modal');
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeModal('photo-preview-modal');
+  }
+});
+
 window.openAuthModal = () => {
   document.getElementById('auth-error').classList.add('hidden');
   openModal('auth-modal');
 };
+
+function renderAmenityChips(amenities = [], limit = 6) {
+  return amenities
+    .slice(0, limit)
+    .map((a) => {
+      const lower = String(a).toLowerCase();
+      const isWifi = lower.includes('wi-fi') || lower.includes('wifi');
+      const label = isWifi ? `★ ${a}` : a;
+      return `<span class="chip ${isWifi ? 'chip-wifi' : 'chip-primary'}">${escapeHtml(label)}</span>`;
+    })
+    .join('');
+}
 
 // Navigation Tabs
 function switchTab(tabName) {
@@ -102,6 +144,7 @@ function switchTab(tabName) {
     setTimeout(() => state.map.invalidateSize(), 120);
   }
   if (tabName === 'rent') loadTenantPortal();
+  if (tabName === 'chat') loadChatTab();
   if (tabName === 'landlord') loadLandlordPortal();
 }
 
@@ -381,6 +424,7 @@ async function loadHouses() {
           (h) => `
           <article class="house-card">
             <div>
+              <img class="house-thumb" src="${escapeHtml(h.image_url)}" alt="${escapeHtml(h.name)} photo" loading="lazy" data-preview-img="1" data-preview-caption="${escapeHtml(h.name)}" title="Tap to preview photo" />
               <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem;">
                 <h3 class="house-title">${escapeHtml(h.name)}</h3>
                 <span class="chip chip-primary">${h.min_rent ? `${formatPhp(h.min_rent)}/mo` : 'Call'}</span>
@@ -395,14 +439,33 @@ async function loadHouses() {
                 <span class="chip ${h.available_beds > 0 ? 'chip-primary' : 'chip-danger'}">${
                   h.available_beds
                 } bed(s) left</span>
+                <span class="chip chip-info">${h.inquiry_count} inquiries</span>
               </div>
               <div class="house-meta" style="margin-top:0.5rem;">
-                ${(h.amenities || []).slice(0, 4).map((a) => `<span class="chip">${escapeHtml(a)}</span>`).join('')}
+                ${renderAmenityChips(h.amenities, 5)}
+              </div>
+              <div style="margin-top:0.55rem; padding-top:0.45rem; border-top:1px dashed var(--border); font-size:0.8rem;">
+                <strong style="display:block; margin-bottom:0.25rem; color:var(--text-muted);">Rooms to Inquire:</strong>
+                ${
+                  (h.rooms || []).length === 0
+                    ? '<span class="muted">No rooms listed yet</span>'
+                    : h.rooms
+                        .slice(0, 3)
+                        .map((r) => {
+                          const free = Math.max(0, r.capacity - r.occupied_beds);
+                          return `<div style="display:flex; justify-content:space-between; gap:0.4rem;">
+                            <span>Rm ${escapeHtml(r.room_number)} (${escapeHtml(r.room_type)})</span>
+                            <span><strong>${formatPhp(r.monthly_rent)}/mo</strong> · ${free} free</span>
+                          </div>`;
+                        })
+                        .join('')
+                }
               </div>
             </div>
             <div class="row-actions" style="border-top:1px solid var(--border); padding-top:0.65rem;">
               <button type="button" class="btn btn-primary btn-sm" data-view-house="${h.id}">View Rooms &amp; Book</button>
               <button type="button" class="btn btn-secondary btn-sm" data-route-house="${h.id}">Check OSRM Route</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-chat-house="${h.id}">Chat Landlord</button>
             </div>
           </article>
         `
@@ -416,6 +479,12 @@ async function loadHouses() {
         btn.addEventListener('click', () => {
           const house = state.houses.find((x) => x.id === Number(btn.dataset.routeHouse));
           if (house) checkOsrmRoute(house);
+        });
+      });
+      gridEl.querySelectorAll('[data-chat-house]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const house = state.houses.find((x) => x.id === Number(btn.dataset.chatHouse));
+          if (house) openChatWith(house.id, house.landlord_id, house.name, house.landlord_name);
         });
       });
     }
@@ -487,10 +556,21 @@ async function openHouseModal(houseId) {
     document.getElementById('house-modal-title').textContent = h.name;
 
     body.innerHTML = `
+      <img class="house-hero-img" src="${escapeHtml(h.image_url)}" alt="${escapeHtml(h.name)} photo" data-preview-img="1" data-preview-caption="${escapeHtml(h.name)}" title="Tap to preview photo" />
       <div>
-        <div><strong>Address:</strong> ${escapeHtml(h.address)}, Brgy. ${escapeHtml(h.barangay)}, ${escapeHtml(h.city)}</div>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+          <div><strong>Address:</strong> ${escapeHtml(h.address)}, Brgy. ${escapeHtml(h.barangay)}, ${escapeHtml(h.city)}</div>
+          <span class="chip chip-info">${h.inquiry_count} inquiries</span>
+        </div>
         <div class="muted">Landlord: ${escapeHtml(h.landlord_name)} (${escapeHtml(h.landlord_phone)}) · Curfew: ${escapeHtml(h.curfew)}</div>
         <div class="muted" style="margin-top:0.25rem;">Rules: ${escapeHtml(h.house_rules || 'Standard dormitory rules apply.')}</div>
+        <div style="margin-top:0.6rem;">
+          <strong style="font-size:0.85rem; display:block; margin-bottom:0.35rem;">Featured Amenities</strong>
+          <div class="house-meta" style="margin-top:0;">${renderAmenityChips(h.amenities, 10)}</div>
+        </div>
+        <div style="margin-top:0.65rem;">
+          <button type="button" class="btn btn-secondary btn-sm" id="modal-chat-landlord">Chat with ${escapeHtml(h.landlord_name)}</button>
+        </div>
       </div>
 
       <div id="booking-feedback" class="alert hidden"></div>
@@ -503,22 +583,32 @@ async function openHouseModal(houseId) {
                 .map((r) => {
                   const freeBeds = Math.max(0, r.capacity - r.occupied_beds);
                   const canBook = r.status !== 'maintenance' && freeBeds > 0;
+                  const roomImg = `/images/rooms/${String(r.room_type || 'bedspace').toLowerCase()}.svg`;
                   return `
                   <div class="card" style="background:var(--surface-muted);">
-                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
-                      <strong>Room ${escapeHtml(r.room_number)} · ${escapeHtml(r.room_type)}</strong>
+                    <div style="display:grid; grid-template-columns:130px 1fr; gap:0.75rem; align-items:start;">
+                      <img class="room-thumb" src="${escapeHtml(roomImg)}" alt="${escapeHtml(r.room_type)} room layout" data-preview-img="1" data-preview-caption="${escapeHtml(h.name)} — Room ${escapeHtml(r.room_number)} (${escapeHtml(r.room_type)})" title="Tap to preview room" />
                       <div>
-                        ${statusChip(r.status)}
-                        <span class="chip chip-primary">${formatPhp(r.monthly_rent)}/mo + ${formatPhp(r.utilities_fee)} utils</span>
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.4rem;">
+                          <strong>Room ${escapeHtml(r.room_number)} · ${escapeHtml(r.room_type)}</strong>
+                          <div style="display:flex; flex-wrap:wrap; gap:0.3rem;">
+                            ${statusChip(r.status)}
+                            <span class="chip chip-info">${Number(r.inquiry_count || 0)} inquiries</span>
+                            <span class="chip chip-primary">${formatPhp(r.monthly_rent)}/mo + ${formatPhp(r.utilities_fee)} utils</span>
+                          </div>
+                        </div>
+                        <div class="muted" style="font-size:0.85rem; margin:0.35rem 0;">
+                          Beds: ${r.occupied_beds}/${r.capacity} occupied (${freeBeds} free) · ${escapeHtml(r.description)}
+                        </div>
+                        <button type="button" class="btn btn-secondary btn-sm" data-inquire-chat-room="${escapeHtml(r.room_number)}" data-inquire-chat-type="${escapeHtml(r.room_type)}" data-inquire-chat-rent="${r.monthly_rent}">
+                          Chat About Room ${escapeHtml(r.room_number)}
+                        </button>
                       </div>
-                    </div>
-                    <div class="muted" style="font-size:0.85rem; margin:0.35rem 0;">
-                      Beds: ${r.occupied_beds}/${r.capacity} occupied (${freeBeds} free) · ${escapeHtml(r.description)}
                     </div>
                     ${
                       canBook
                         ? `
-                        <form class="book-room-form" data-room-id="${r.id}" style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:flex-end; margin-top:0.5rem;">
+                        <form class="book-room-form" data-room-id="${r.id}" style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:flex-end; margin-top:0.6rem; border-top:1px solid var(--border); padding-top:0.6rem;">
                           <div class="field" style="min-width:150px;">
                             <label>Move-in Date</label>
                             <input type="date" name="move_in_date" required value="2026-12-15" />
@@ -530,7 +620,7 @@ async function openHouseModal(houseId) {
                           <button type="submit" class="btn btn-primary btn-sm">Request Room Booking</button>
                         </form>
                       `
-                        : '<div class="muted" style="font-size:0.82rem;">Currently unavailable for booking.</div>'
+                        : '<div class="muted" style="font-size:0.82rem; margin-top:0.4rem;">Currently unavailable for booking.</div>'
                     }
                   </div>
                 `;
@@ -539,6 +629,28 @@ async function openHouseModal(houseId) {
         }
       </div>
     `;
+
+    document.getElementById('modal-chat-landlord')?.addEventListener('click', () => {
+      closeModal('house-modal');
+      openChatWith(h.id, h.landlord_id, h.name, h.landlord_name);
+    });
+
+    body.querySelectorAll('[data-inquire-chat-room]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rm = btn.dataset.inquireChatRoom;
+        const type = btn.dataset.inquireChatType;
+        const rent = formatPhp(btn.dataset.inquireChatRent);
+        closeModal('house-modal');
+        openChatWith(h.id, h.landlord_id, h.name, h.landlord_name);
+        setTimeout(() => {
+          const input = document.getElementById('chat-input');
+          if (input) {
+            input.value = `Hi! I'd like to inquire about Room ${rm} (${type}, ${rent}/mo). Is it still available?`;
+            input.focus();
+          }
+        }, 250);
+      });
+    });
 
     body.querySelectorAll('.book-room-form').forEach((form) => {
       form.addEventListener('submit', async (e) => {
@@ -615,10 +727,11 @@ async function loadTenantPortal() {
   }, 150);
 
   try {
-    const [billsData, bookingsData, paymentsData] = await Promise.all([
+    const [billsData, bookingsData, paymentsData, emailsData] = await Promise.all([
       apiFetch('/api/bills'),
       apiFetch('/api/bookings'),
       apiFetch('/api/payments'),
+      apiFetch('/api/bookings/emails'),
     ]);
 
     const s = billsData.summary;
@@ -707,6 +820,23 @@ async function loadTenantPortal() {
             <td>${escapeHtml(p.channel || p.method)}</td>
             <td>${formatPhp(p.amount)}</td>
             <td>${statusChip(p.status)}</td>
+          </tr>
+        `
+            )
+            .join('');
+
+    const emailsBody = document.getElementById('tenant-emails-body');
+    emailsBody.innerHTML =
+      emailsData.emails.length === 0
+        ? '<tr><td colspan="4" class="muted">No booking approval emails yet.</td></tr>'
+        : emailsData.emails
+            .map(
+              (em) => `
+          <tr>
+            <td><strong>${escapeHtml(em.subject)}</strong></td>
+            <td>${escapeHtml(em.provider)}</td>
+            <td>${statusChip(em.status === 'sent' ? 'paid' : 'failed')}</td>
+            <td>${escapeHtml(em.created_at)}</td>
           </tr>
         `
             )
@@ -871,11 +1001,14 @@ async function loadLandlordPortal() {
       btn.addEventListener('click', async () => {
         const [id, status] = btn.dataset.bkStatus.split(':');
         try {
-          await apiFetch(`/api/bookings/${id}/status`, {
+          const updated = await apiFetch(`/api/bookings/${id}/status`, {
             method: 'PATCH',
             body: JSON.stringify({ status }),
           });
-          showGlobalAlert(`Booking #${id} updated to ${status}.`);
+          const emailNote = updated.emailNotification
+            ? ` Email sent via ${updated.emailNotification.provider} (${updated.emailNotification.status}).`
+            : '';
+          showGlobalAlert(`Booking #${id} updated to ${status}.${emailNote}`);
           loadLandlordPortal();
           loadHouses();
         } catch (err) {
@@ -950,6 +1083,9 @@ async function loadLandlordPortal() {
     // Wire Issue Bill button with active bookings
     document.getElementById('btn-open-issue-bill').onclick = () =>
       openIssueBillModal(bookingsData.bookings.filter((b) => b.status === 'active'));
+
+    // Load Monthly Occupancy & Inquiries Report
+    await loadLandlordReport(document.getElementById('report-month')?.value || 'ALL');
   } catch (err) {
     showGlobalAlert(err.message, 'error');
   }
@@ -1094,6 +1230,7 @@ document.getElementById('create-house-form').addEventListener('submit', async (e
         lng: Number(document.getElementById('house-lng').value),
         curfew: document.getElementById('house-curfew').value,
         amenities: document.getElementById('house-amenities').value,
+        image_url: document.getElementById('house-image-url').value,
       }),
     });
     e.target.reset();
@@ -1276,6 +1413,220 @@ function handlePaymentRedirectBanner() {
   }
   window.history.replaceState({}, document.title, '/');
 }
+
+// Tenant <-> Landlord Chat
+async function openChatWith(houseId, partnerId, houseName, partnerName) {
+  if (!state.user) {
+    window.openAuthModal();
+    showGlobalAlert('Please sign in to chat with the landlord or tenant.', 'error');
+    return;
+  }
+  state.activeChat = {
+    houseId: Number(houseId),
+    partnerId: Number(partnerId),
+    houseName: houseName || `House #${houseId}`,
+    partnerName: partnerName || `User #${partnerId}`,
+  };
+  switchTab('chat');
+}
+
+async function loadChatTab() {
+  const guestEl = document.getElementById('chat-guest-prompt');
+  const contentEl = document.getElementById('chat-content');
+  if (!state.user) {
+    guestEl.classList.remove('hidden');
+    contentEl.classList.add('hidden');
+    return;
+  }
+  guestEl.classList.add('hidden');
+  contentEl.classList.remove('hidden');
+
+  try {
+    const data = await apiFetch('/api/chat/threads');
+    const threadsEl = document.getElementById('chat-threads-list');
+    if (data.threads.length === 0 && !state.activeChat) {
+      threadsEl.innerHTML = '<div class="muted" style="font-size:0.85rem;">No conversations yet. Click "Chat Landlord" on any boarding house!</div>';
+    } else {
+      threadsEl.innerHTML = data.threads
+        .map((t) => {
+          const isActive =
+            state.activeChat &&
+            state.activeChat.houseId === t.boarding_house_id &&
+            state.activeChat.partnerId === t.partner_id;
+          return `
+            <button type="button" class="chat-thread-btn ${isActive ? 'active' : ''}"
+              data-thread-house="${t.boarding_house_id}"
+              data-thread-partner="${t.partner_id}"
+              data-thread-hname="${escapeHtml(t.house_name)}"
+              data-thread-pname="${escapeHtml(t.partner_name)}">
+              <div style="display:flex; justify-content:space-between; gap:0.4rem;">
+                <strong style="font-size:0.88rem;">${escapeHtml(t.partner_name)}</strong>
+                ${t.unread_count > 0 ? `<span class="chip chip-danger">${t.unread_count}</span>` : ''}
+              </div>
+              <div class="muted" style="font-size:0.78rem;">${escapeHtml(t.house_name)}</div>
+              <div class="muted" style="font-size:0.78rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(t.last_message)}</div>
+            </button>
+          `;
+        })
+        .join('');
+
+      threadsEl.querySelectorAll('[data-thread-house]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.activeChat = {
+            houseId: Number(btn.dataset.threadHouse),
+            partnerId: Number(btn.dataset.threadPartner),
+            houseName: btn.dataset.threadHname,
+            partnerName: btn.dataset.threadPname,
+          };
+          loadChatTab();
+        });
+      });
+    }
+
+    if (!state.activeChat && data.threads.length > 0) {
+      const first = data.threads[0];
+      state.activeChat = {
+        houseId: first.boarding_house_id,
+        partnerId: first.partner_id,
+        houseName: first.house_name,
+        partnerName: first.partner_name,
+      };
+    }
+
+    if (state.activeChat) {
+      await loadChatMessages(state.activeChat);
+    }
+  } catch (err) {
+    showGlobalAlert(err.message, 'error');
+  }
+}
+
+async function loadChatMessages(chat) {
+  const headerEl = document.getElementById('chat-active-header');
+  const boxEl = document.getElementById('chat-messages-box');
+  const formEl = document.getElementById('chat-send-form');
+
+  headerEl.textContent = `${chat.houseName} — Chat with ${chat.partnerName}`;
+  formEl.classList.remove('hidden');
+
+  const data = await apiFetch(
+    `/api/chat/messages?houseId=${chat.houseId}&partnerId=${chat.partnerId}`
+  );
+  if (data.messages.length === 0) {
+    boxEl.innerHTML = '<div class="muted">No messages yet. Say hello and ask about amenities or room availability!</div>';
+  } else {
+    boxEl.innerHTML = data.messages
+      .map((m) => {
+        const mine = Number(m.sender_id) === Number(state.user.id);
+        return `
+          <div class="chat-bubble ${mine ? 'mine' : 'theirs'}">
+            <div style="font-size:0.75rem; opacity:0.8; margin-bottom:0.15rem;">${escapeHtml(m.sender_name)} · ${escapeHtml(m.created_at)}</div>
+            <div>${escapeHtml(m.message)}</div>
+          </div>
+        `;
+      })
+      .join('');
+    boxEl.scrollTop = boxEl.scrollHeight;
+  }
+}
+
+document.getElementById('chat-send-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!state.activeChat) return;
+  const input = document.getElementById('chat-input');
+  const text = input.value.trim();
+  if (!text) return;
+
+  try {
+    await apiFetch('/api/chat/messages', {
+      method: 'POST',
+      body: JSON.stringify({
+        boarding_house_id: state.activeChat.houseId,
+        receiver_id: state.activeChat.partnerId,
+        message: text,
+      }),
+    });
+    input.value = '';
+    await loadChatTab();
+  } catch (err) {
+    showGlobalAlert(err.message, 'error');
+  }
+});
+
+// Landlord Monthly Occupancy & Inquiries Report
+async function loadLandlordReport(month = 'ALL') {
+  const highlightsEl = document.getElementById('landlord-report-highlights');
+  const bodyEl = document.getElementById('landlord-report-body');
+  if (!highlightsEl || !bodyEl) return;
+
+  try {
+    const data = await apiFetch(`/api/reports/landlord?month=${encodeURIComponent(month)}`);
+    const r = data.report;
+    const occ = r.highlights.mostOccupied;
+    const inq = r.highlights.mostInquired;
+
+    highlightsEl.innerHTML = `
+      <div class="stat-card">
+        <div class="stat-label">Most Occupied House</div>
+        <div class="stat-value" style="font-size:1.1rem;">${occ ? escapeHtml(occ.house_name) : '—'}</div>
+        <div class="muted">${occ ? `${occ.occupancy_rate}% occupied (${occ.occupied_beds}/${occ.total_capacity} beds)` : ''}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Most Inquired (${escapeHtml(r.month)})</div>
+        <div class="stat-value" style="font-size:1.1rem;">${inq ? escapeHtml(inq.house_name) : '—'}</div>
+        <div class="muted">${inq ? `${inq.inquiries_count} inquiries (${inq.pending_inquiries} pending)` : ''}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total Inquiries (${escapeHtml(r.month)})</div>
+        <div class="stat-value">${r.totals.totalInquiries}</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Report Collected (${escapeHtml(r.month)})</div>
+        <div class="stat-value" style="color:var(--primary);">${formatPhp(r.totals.totalCollected)}</div>
+      </div>
+    `;
+
+    bodyEl.innerHTML =
+      r.properties.length === 0
+        ? '<tr><td colspan="6" class="muted">No properties to report.</td></tr>'
+        : r.properties
+            .map(
+              (p) => `
+          <tr>
+            <td><strong>${escapeHtml(p.house_name)}</strong></td>
+            <td>${escapeHtml(p.nearest_campus)}</td>
+            <td style="min-width:140px;">
+              <div>${p.occupied_beds}/${p.total_capacity} beds (${p.occupancy_rate}%)</div>
+              <div class="progress-track"><div class="progress-fill" style="width:${p.occupancy_rate}%;"></div></div>
+            </td>
+            <td><strong>${p.inquiries_count}</strong> <span class="muted">(${p.pending_inquiries} pending)</span></td>
+            <td>${p.active_bookings}</td>
+            <td>${formatPhp(p.total_collected)}</td>
+          </tr>
+        `
+            )
+            .join('');
+  } catch (err) {
+    showGlobalAlert(err.message, 'error');
+  }
+}
+
+document.getElementById('btn-generate-report')?.addEventListener('click', () => {
+  const month = document.getElementById('report-month').value || 'ALL';
+  loadLandlordReport(month);
+});
+
+document.getElementById('btn-report-all')?.addEventListener('click', () => {
+  loadLandlordReport('ALL');
+});
+
+document.getElementById('btn-download-report-csv')?.addEventListener('click', () => {
+  if (!state.token) return;
+  const month = document.getElementById('report-month').value || 'ALL';
+  window.location.href = `/api/reports/landlord/csv?month=${encodeURIComponent(
+    month
+  )}&token=${encodeURIComponent(state.token)}`;
+});
 
 // Bootstrap App
 async function boot() {

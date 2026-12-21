@@ -24,6 +24,8 @@ function formatHouseRow(row, rooms = []) {
 
   return {
     ...row,
+    inquiry_count: Number(row.inquiry_count || 0),
+    image_url: row.image_url || '/images/houses/house-1.svg',
     amenities,
     rooms,
     available_beds: availableBeds,
@@ -35,7 +37,8 @@ export const listHouses = asyncHandler(async (req, res) => {
   const { campus, policy, maxRent, roomType, search, mine } = req.query;
 
   const houses = queryAll(
-    `SELECT bh.*, u.full_name AS landlord_name, u.phone AS landlord_phone
+    `SELECT bh.*, u.full_name AS landlord_name, u.phone AS landlord_phone,
+            (SELECT COUNT(*) FROM bookings b WHERE b.boarding_house_id = bh.id) AS inquiry_count
      FROM boarding_houses bh
      JOIN users u ON u.id = bh.landlord_id
      ORDER BY bh.distance_km ASC, bh.id ASC`
@@ -85,7 +88,8 @@ export const listHouses = asyncHandler(async (req, res) => {
 export const getHouseById = asyncHandler(async (req, res) => {
   const houseId = Number(req.params.id);
   const house = queryOne(
-    `SELECT bh.*, u.full_name AS landlord_name, u.phone AS landlord_phone
+    `SELECT bh.*, u.full_name AS landlord_name, u.phone AS landlord_phone,
+            (SELECT COUNT(*) FROM bookings b WHERE b.boarding_house_id = bh.id) AS inquiry_count
      FROM boarding_houses bh
      JOIN users u ON u.id = bh.landlord_id
      WHERE bh.id = ?`,
@@ -97,7 +101,11 @@ export const getHouseById = asyncHandler(async (req, res) => {
   }
 
   const rooms = queryAll(
-    'SELECT * FROM rooms WHERE boarding_house_id = ? ORDER BY monthly_rent ASC',
+    `SELECT r.*,
+            (SELECT COUNT(*) FROM bookings b WHERE b.room_id = r.id) AS inquiry_count
+     FROM rooms r
+     WHERE r.boarding_house_id = ?
+     ORDER BY r.monthly_rent ASC`,
     [houseId]
   );
 
@@ -134,13 +142,15 @@ export const createHouse = asyncHandler(async (req, res) => {
         .map((a) => a.trim())
         .filter(Boolean);
 
+  const imageUrl = String(req.body.image_url || '').trim() || '/images/houses/house-1.svg';
+
   const route = await getRouteToCampus({ lat, lng, campus: nearestCampus });
 
   const insertRes = execute(
     `INSERT INTO boarding_houses (
       landlord_id, name, address, barangay, city, nearest_campus,
-      lat, lng, distance_km, walk_minutes, amenities_json, house_rules, gender_policy, curfew
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      lat, lng, distance_km, walk_minutes, amenities_json, house_rules, gender_policy, curfew, image_url
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       req.user.id,
       name,
@@ -156,6 +166,7 @@ export const createHouse = asyncHandler(async (req, res) => {
       houseRules,
       genderPolicy,
       curfew,
+      imageUrl,
     ]
   );
 

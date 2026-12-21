@@ -165,11 +165,14 @@ export function seedDatabase({ force = false } = {}) {
       const distanceKm = haversineKm(tpl.lat, tpl.lng, campusInfo.lat, campusInfo.lng);
       const walkMinutes = Math.max(3, Math.round((distanceKm / 4.5) * 60));
 
+      const imageUrl = `/images/houses/house-${(idx % 4) + 1}.svg`;
+      const amenities = tpl.amenities.map((a) => (a === 'Wi-Fi' ? 'Free Wi-Fi' : a));
+
       const houseRes = execute(
         `INSERT INTO boarding_houses (
           landlord_id, name, address, barangay, city, nearest_campus,
-          lat, lng, distance_km, walk_minutes, amenities_json, house_rules, gender_policy, curfew
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          lat, lng, distance_km, walk_minutes, amenities_json, house_rules, gender_policy, curfew, image_url
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           landlordId,
           tpl.name,
@@ -181,10 +184,11 @@ export function seedDatabase({ force = false } = {}) {
           tpl.lng,
           distanceKm,
           walkMinutes,
-          JSON.stringify(tpl.amenities),
+          JSON.stringify(amenities),
           'No smoking indoors. Quiet hours begin at 10:00 PM. Visitors allowed in common area until 8:00 PM.',
           tpl.policy,
           tpl.curfew,
+          imageUrl,
         ]
       );
       const houseId = houseRes.lastInsertRowid;
@@ -367,6 +371,20 @@ export function seedDatabase({ force = false } = {}) {
           paymentCount++;
         }
       }
+    }
+
+    // Seed sample tenant <-> landlord chat messages
+    if (houseIds.length > 0 && tenantIds.length > 0 && landlordIds.length > 0) {
+      execute(
+        `INSERT INTO messages (boarding_house_id, sender_id, receiver_id, message, is_read)
+         VALUES (?, ?, ?, ?, 1)`,
+        [houseIds[0], tenantIds[0], landlordIds[0], 'Hello po! Is Free Wi-Fi included in Room 101 monthly rent?']
+      );
+      execute(
+        `INSERT INTO messages (boarding_house_id, sender_id, receiver_id, message, is_read)
+         VALUES (?, ?, ?, ?, 1)`,
+        [houseIds[0], landlordIds[0], tenantIds[0], 'Yes! Fiber Free Wi-Fi and drinking water are included. You can visit anytime from 9 AM to 5 PM.']
+      );
     }
   });
 

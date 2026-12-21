@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS boarding_houses (
   house_rules TEXT NOT NULL DEFAULT '',
   gender_policy TEXT NOT NULL CHECK (gender_policy IN ('Co-ed', 'Ladies Only', 'Gentlemen Only')),
   curfew TEXT NOT NULL DEFAULT '10:00 PM',
+  image_url TEXT NOT NULL DEFAULT '/images/houses/house-1.svg',
   is_verified INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   FOREIGN KEY (landlord_id) REFERENCES users(id) ON DELETE CASCADE
@@ -116,6 +117,30 @@ CREATE TABLE IF NOT EXISTS payments (
   FOREIGN KEY (bill_id) REFERENCES rent_bills(id) ON DELETE CASCADE,
   FOREIGN KEY (tenant_id) REFERENCES users(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  boarding_house_id INTEGER NOT NULL,
+  sender_id INTEGER NOT NULL,
+  receiver_id INTEGER NOT NULL,
+  message TEXT NOT NULL,
+  is_read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (boarding_house_id) REFERENCES boarding_houses(id) ON DELETE CASCADE,
+  FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (receiver_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS email_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  to_email TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  body TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT 'sandbox',
+  status TEXT NOT NULL DEFAULT 'sent',
+  external_id TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `;
 
 async function ensureSqlEngine() {
@@ -142,6 +167,11 @@ export async function initDatabase(customPath) {
   }
 
   dbInstance.run(SCHEMA_SQL);
+  // Safe migration for existing SQLite files created before image_url was added
+  const cols = queryAll('PRAGMA table_info(boarding_houses)');
+  if (!cols.some((c) => c.name === 'image_url')) {
+    dbInstance.run("ALTER TABLE boarding_houses ADD COLUMN image_url TEXT NOT NULL DEFAULT '/images/houses/house-1.svg'");
+  }
   persistDatabase();
   return dbInstance;
 }

@@ -243,4 +243,81 @@ describe('BoardTrack PSU REST API end-to-end tests', () => {
     assert.equal(webhookData.status, 'paid');
     assert.match(webhookData.receiptNo, /^OR-/);
   });
+
+  test('Houses include image_url & inquiry_count, and booking approval sends email notification', async () => {
+    const housesRes = await fetch(`${baseUrl}/api/houses`);
+    const { houses } = await housesRes.json();
+    const firstHouse = houses[0];
+    assert.ok(firstHouse.image_url.startsWith('/images/houses/'));
+    assert.equal(typeof firstHouse.inquiry_count, 'number');
+
+    // Find a pending booking owned by demo landlord
+    const bkRes = await fetch(`${baseUrl}/api/bookings`, {
+      headers: { Authorization: `Bearer ${landlordToken}` },
+    });
+    const { bookings } = await bkRes.json();
+    const pending = bookings.find((b) => b.status === 'pending');
+    if (pending) {
+      const approveRes = await fetch(`${baseUrl}/api/bookings/${pending.id}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${landlordToken}`,
+        },
+        body: JSON.stringify({ status: 'approved' }),
+      });
+      assert.equal(approveRes.status, 200);
+      const approveData = await approveRes.json();
+      assert.equal(approveData.booking.status, 'approved');
+      assert.equal(approveData.emailNotification.sent, true);
+      assert.equal(approveData.emailNotification.provider, 'sandbox-outbox');
+    }
+  });
+
+  test('Tenant <-> Landlord chat threads and message sending work', async () => {
+    const housesRes = await fetch(`${baseUrl}/api/houses`);
+    const { houses } = await housesRes.json();
+    const house = houses[0];
+
+    const sendRes = await fetch(`${baseUrl}/api/chat/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tenantToken}`,
+      },
+      body: JSON.stringify({
+        boarding_house_id: house.id,
+        message: 'Hi! Is Free Wi-Fi included?',
+      }),
+    });
+    assert.equal(sendRes.status, 201);
+    const { message } = await sendRes.json();
+    assert.equal(message.message, 'Hi! Is Free Wi-Fi included?');
+
+    const threadsRes = await fetch(`${baseUrl}/api/chat/threads`, {
+      headers: { Authorization: `Bearer ${tenantToken}` },
+    });
+    assert.equal(threadsRes.status, 200);
+    const { threads } = await threadsRes.json();
+    assert.ok(threads.length >= 1);
+  });
+
+  test('Landlord monthly report ranks most occupied and most inquired houses', async () => {
+    const repRes = await fetch(`${baseUrl}/api/reports/landlord?month=2026-08`, {
+      headers: { Authorization: `Bearer ${landlordToken}` },
+    });
+    assert.equal(repRes.status, 200);
+    const { report } = await repRes.json();
+    assert.equal(report.month, '2026-08');
+    assert.ok(report.properties.length >= 1);
+    assert.ok(report.highlights.mostOccupied);
+    assert.ok(report.highlights.mostInquired);
+
+    const csvRes = await fetch(`${baseUrl}/api/reports/landlord/csv?month=2026-08`, {
+      headers: { Authorization: `Bearer ${landlordToken}` },
+    });
+    assert.equal(csvRes.status, 200);
+    const csvText = await csvRes.text();
+    assert.match(csvText, /^Boarding House,Campus,City/);
+  });
 });

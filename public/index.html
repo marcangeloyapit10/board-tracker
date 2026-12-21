@@ -31,6 +31,7 @@
       <nav class="nav-links" aria-label="Main navigation">
         <button type="button" class="nav-btn active" data-tab="finder">Find Boarding</button>
         <button type="button" class="nav-btn" data-tab="rent">My Rent &amp; Bills</button>
+        <button type="button" class="nav-btn" data-tab="chat">Messages</button>
         <button type="button" class="nav-btn" data-tab="landlord">Landlord Portal</button>
         <a href="/architecture" class="nav-btn">Architecture</a>
         <a href="/compare" class="nav-btn">AI Slop vs. Engineered</a>
@@ -220,6 +221,63 @@
             </div>
           </div>
         </div>
+
+        <div class="card">
+          <h2 style="margin-top: 0; font-size: 1.15rem;">Booking Approval Email Notifications</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Subject</th>
+                  <th>Provider</th>
+                  <th>Status</th>
+                  <th>Sent At</th>
+                </tr>
+              </thead>
+              <tbody id="tenant-emails-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: MESSAGES & CHAT -->
+    <section id="tab-chat" class="tab-panel hidden">
+      <div class="section-header">
+        <div>
+          <h1>Tenant &amp; Landlord Messages</h1>
+          <p class="muted" style="margin: 0.25rem 0 0;">
+            Ask about Free Wi-Fi, room availability, curfew, or move-in schedules directly.
+          </p>
+        </div>
+      </div>
+
+      <div id="chat-guest-prompt" class="empty-state">
+        <p style="margin-top: 0;">Sign in as a <strong>Tenant</strong> or <strong>Landlord</strong> to chat.</p>
+        <button type="button" class="btn btn-primary" onclick="window.openAuthModal()">Sign In</button>
+      </div>
+
+      <div id="chat-content" class="card hidden">
+        <div class="chat-shell">
+          <div>
+            <strong style="display:block; margin-bottom:0.5rem;">Conversations</strong>
+            <div id="chat-threads-list" class="chat-threads"></div>
+          </div>
+          <div class="stack" style="justify-content: space-between;">
+            <div>
+              <div id="chat-active-header" style="font-weight:700; margin-bottom:0.5rem;">
+                Select a conversation or click "Chat Landlord" on any boarding house.
+              </div>
+              <div id="chat-messages-box" class="chat-messages">
+                <div class="muted">No conversation selected.</div>
+              </div>
+            </div>
+            <form id="chat-send-form" class="hidden" style="display:flex; gap:0.5rem;">
+              <input id="chat-input" type="text" required placeholder="Type a message..." style="flex:1; padding:0.55rem 0.7rem; border:1px solid #bac4b8; border-radius:8px;" />
+              <button type="submit" class="btn btn-primary">Send</button>
+            </form>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -318,8 +376,12 @@
                 </div>
                 <div class="field">
                   <label for="house-amenities">Amenities (comma-separated)</label>
-                  <input id="house-amenities" value="Wi-Fi, CCTV, Study Lounge" />
+                  <input id="house-amenities" value="Free Wi-Fi, CCTV, Study Lounge" />
                 </div>
+              </div>
+              <div class="field">
+                <label for="house-image-url">Boarding House Photo URL (optional)</label>
+                <input id="house-image-url" value="/images/houses/house-1.svg" placeholder="/images/houses/house-1.svg or https://..." />
               </div>
               <button type="submit" class="btn btn-primary">Save Boarding House</button>
             </form>
@@ -369,6 +431,37 @@
                 </tr>
               </thead>
               <tbody id="landlord-bills-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem;">
+            <div>
+              <h2 style="margin: 0; font-size: 1.15rem;">Monthly Occupancy &amp; Inquiries Report</h2>
+              <p class="muted" style="margin: 0.2rem 0 0; font-size: 0.85rem;">See which boarding house is most occupied or receives the most inquiries in a month.</p>
+            </div>
+            <div class="row-actions" style="align-items: center;">
+              <input id="report-month" type="month" value="2026-08" style="padding:0.4rem 0.6rem; border:1px solid #bac4b8; border-radius:8px;" />
+              <button type="button" id="btn-generate-report" class="btn btn-primary btn-sm">Generate Month</button>
+              <button type="button" id="btn-report-all" class="btn btn-secondary btn-sm">All Time</button>
+              <button type="button" id="btn-download-report-csv" class="btn btn-secondary btn-sm">Download CSV</button>
+            </div>
+          </div>
+          <div id="landlord-report-highlights" class="stats-grid"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Boarding House</th>
+                  <th>Campus</th>
+                  <th>Occupancy</th>
+                  <th>Inquiries</th>
+                  <th>Active</th>
+                  <th>Collected</th>
+                </tr>
+              </thead>
+              <tbody id="landlord-report-body"></tbody>
             </table>
           </div>
         </div>
@@ -475,6 +568,20 @@
         <button type="button" class="btn btn-secondary btn-sm" data-close-modal="landlord-modal">Close</button>
       </div>
       <div id="landlord-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- PHOTO LIGHTBOX PREVIEW MODAL -->
+  <div id="photo-preview-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="photo-preview-title">
+    <div class="modal" style="max-width: 820px;">
+      <div class="modal-header">
+        <h3 id="photo-preview-title">Photo Preview</h3>
+        <button type="button" class="btn btn-secondary btn-sm" data-close-modal="photo-preview-modal">Close</button>
+      </div>
+      <div class="stack" style="align-items: center;">
+        <img id="photo-preview-img" src="" alt="Preview" style="width: 100%; max-height: 70vh; object-fit: contain; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-muted);" />
+        <div id="photo-preview-caption" class="muted" style="text-align: center;"></div>
+      </div>
     </div>
   </div>
 
